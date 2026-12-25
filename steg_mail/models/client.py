@@ -113,13 +113,22 @@ class MailClient(models.Model):
                 "inbox_unread": sum(f["unread"] for a in result for f in a["folders"] if f["inbox"])}
 
     @api.model
+    def _client_available_domain(self, mode):
+        return [("remote_available", "=", True)]
+
+    @api.model
+    def _client_sent_domain(self, live):
+        return [("location_ids", "any", live + [("folder_id.is_sent", "=", True), ("folder_id.present", "=", True)])]
+
+    @api.model
     def _client_domain(self, mode, account_id, folder_id, query):
         accounts = self._client_accounts()
         if account_id:
             if type(account_id) is not int or account_id not in accounts.ids:
                 raise AccessError(_("This mailbox is not available."))
             accounts = accounts.filtered(lambda a: a.id == account_id)
-        domain = [("account_id", "in", accounts.ids), ("merged_into_id", "=", False), ("remote_available", "=", True)]
+        domain = expression.AND([[("account_id", "in", accounts.ids), ("merged_into_id", "=", False)],
+                                 self._client_available_domain(mode)])
         live = [("remote_present", "=", True), ("is_deleted", "=", False)]
         if mode == "folder":
             folder = self._client_folder(folder_id, accounts)
@@ -127,7 +136,7 @@ class MailClient(models.Model):
         elif mode == "inbox":
             domain.append(("location_ids", "any", live + [("folder_id.is_inbox", "=", True), ("folder_id.present", "=", True)]))
         elif mode == "sent":
-            domain.append(("location_ids", "any", live + [("folder_id.is_sent", "=", True), ("folder_id.present", "=", True)]))
+            domain = expression.AND([domain, self._client_sent_domain(live)])
         elif mode == "unread":
             domain.append(("is_read", "=", False))
         elif mode == "flagged":

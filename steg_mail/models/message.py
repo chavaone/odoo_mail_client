@@ -135,6 +135,10 @@ class MailMessage(models.Model):
     preview_text = fields.Text(readonly=True, copy=False)
     preview_cached_at = fields.Datetime(readonly=True, copy=False, index=True)
 
+    @api.model
+    def _cache_expiry_domain(self):
+        return []
+
     @api.depends("location_ids.remote_present", "location_ids.is_seen", "location_ids.is_flagged", "location_ids.is_deleted")
     def _compute_remote(self):
         for rec in self:

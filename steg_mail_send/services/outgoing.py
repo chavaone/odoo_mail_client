@@ -1,0 +1,172 @@
+"""Outbound MIME construction and conservative SMTP delivery; no credentials persisted."""
+import base64
+import re
+import smtplib
+import ssl
+from datetime import datetime, timezone
+from email import policy
+from email.message import EmailMessage
+from email.utils import format_datetime, getaddresses, make_msgid
+
+MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024
+MAX_BODY = 120000
+ADDRESS = re.compile(r"^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9.-]+$")
+
+
+class ComposeError(ValueError):
+    pass
+
+
+def addresses(value, required=False):
+    if not isinstance(value, str) or len(value) > 4000 or any(c in value for c in "\r\n\x00"):
+        raise ComposeError("Invalid address list.")
+    # Restrict to explicit, plain addresses or RFC display names. Reject malformed
+    # input rather than silently dropping a recipient.
+    parsed = getaddresses([value]) if value.strip() else []
+    result = []
+    for _, addr in parsed:
+        if not ADDRESS.fullmatch(addr) or len(addr) > 254:
+            raise ComposeError("Invalid recipient address.")
+        local, domain = addr.rsplit("@", 1)
+        if (len(local) > 64 or local.startswith(".") or local.endswith(".") or ".." in local
+                or any(not part or part.startswith("-") or part.endswith("-") for part in domain.split("."))):
+            raise ComposeError("Invalid recipient address.")
+        addr = local + "@" + domain.lower()
+        if addr.casefold() not in {a.casefold() for a in result}:
+            result.append(addr)
+    if required and not result:
+        raise ComposeError("Enter at least one recipient.")
+    if len(result) > 50:
+        raise ComposeError("Too many recipients (maximum 50).")
+    return result
+
+
+def normalized(data, require_recipient=False):
+    if not isinstance(data, dict):
+        raise ComposeError("Invalid draft.")
+    def string(key, limit):
+        value = data.get(key, "")
+        if not isinstance(value, str) or len(value) > limit or "\x00" in value:
+            raise ComposeError("Invalid or oversized draft field.")
+        return value
+    to, cc, bcc = [addresses(string(k, 4000)) for k in ("to", "cc", "bcc")]
+    if require_recipient and not (to or cc or bcc):
+        raise ComposeError("Enter at least one recipient.")
+    if len({a.casefold() for a in to + cc + bcc}) > 50:
+        raise ComposeError("Too many recipients (maximum 50).")
+    subject = string("subject", 500)
+    if "\r" in subject or "\n" in subject:
+        raise ComposeError("Invalid subject.")
+    body = string("body", MAX_BODY)
+    attachments, size = [], 0
+    files = data.get("attachments", [])
+    if not isinstance(files, list) or len(files) > 10:
+        raise ComposeError("At most 10 attachments are allowed.")
+    for item in files:
+        if not isinstance(item, dict):
+            raise ComposeError("Invalid attachment.")
+        name, encoded = item.get("name"), item.get("data")
+        if not isinstance(name, str) or not name.strip() or len(name) > 180 or any(c in name for c in "\r\n\x00/\\"):
+            raise ComposeError("Invalid attachment name.")
+        if not isinstance(encoded, str) or len(encoded) > MAX_ATTACHMENT_BYTES * 4 // 3 + 8:
+            raise ComposeError("Attachment is too large.")
+        try:
+            raw = base64.b64decode(encoded, validate=True)
+        except (ValueError, TypeError):
+            raise ComposeError("Invalid attachment data.") from None
+        size += len(raw)
+        if size > MAX_ATTACHMENT_BYTES:
+            raise ComposeError("Total attachments exceed 5 MB.")
+        attachments.append({"name": name, "data": base64.b64encode(raw).decode("ascii")})
+    return {"to": ", ".join(to), "cc": ", ".join(cc), "bcc": ", ".join(bcc),
+            "subject": subject, "body": body, "attachments": attachments}
+
+
+def build(sender, data, message_id=None, references=(), in_reply_to=None):
+    data = normalized(data, require_recipient=True)
+    source = addresses(sender, required=True)
+    if len(source) != 1:
+        raise ComposeError("The mailbox must have one sender address.")
+    msg = EmailMessage(policy=policy.SMTP)
+    msg["From"] = source[0]
+    if data["to"]:
+        msg["To"] = data["to"]
+    elif not data["cc"]:
+        msg["To"] = "undisclosed-recipients:;"
+    if data["cc"]:
+        msg["Cc"] = data["cc"]
+    msg["Subject"] = data["subject"]
+    msg["Date"] = format_datetime(datetime.now(timezone.utc))
+    msg["Message-ID"] = message_id or make_msgid(domain=source[0].split("@")[1])
+    safe_ids = re.compile(r"^<[^<>\x00-\x20\x7f]+>$")
+    ids = [r for r in references if isinstance(r, str) and len(r) <= 512 and safe_ids.fullmatch(r)][-30:]
+    if ids:
+        msg["References"] = " ".join(ids)
+    if in_reply_to and safe_ids.fullmatch(in_reply_to) and len(in_reply_to) <= 512:
+        msg["In-Reply-To"] = in_reply_to
+    msg.set_content(data["body"])
+    for item in data["attachments"]:
+        msg.add_attachment(base64.b64decode(item["data"]), maintype="application", subtype="octet-stream",
+                           filename=item["name"])
+    recipients = list(dict.fromkeys(addresses(data["to"]) + addresses(data["cc"]) + addresses(data["bcc"])))
+    return msg.as_bytes(), source[0], recipients
+
+
+def deliver(host, port, security, login, password, sender, recipients, raw, timeout=20):
+    """Return sent/partial/failed/uncertain. Never retry a possible DATA acceptance."""
+    conn = None
+    data_started = False
+    try:
+        ctx = ssl.create_default_context()
+        if security == "ssl":
+            conn = smtplib.SMTP_SSL(host, port, timeout=timeout, context=ctx)
+        elif security == "starttls":
+            conn = smtplib.SMTP(host, port, timeout=timeout)
+            conn.ehlo()
+            conn.starttls(context=ctx)
+            conn.ehlo()
+        else:
+            return "failed", "TLS is required."
+        conn.login(login, password)
+        data_started = True
+        refused = conn.sendmail(sender, recipients, raw)
+        return ("partial", "Some recipients were refused. Do not retry everyone.") if refused else ("sent", "")
+    except smtplib.SMTPRecipientsRefused:
+        return "failed", "All recipients were refused."
+    except (smtplib.SMTPDataError, smtplib.SMTPSenderRefused):
+        return "failed", "SMTP rejected the message."
+    except (OSError, smtplib.SMTPException, UnicodeError):
+        return ("uncertain", "SMTP delivery uncertain. Verify before sending again.") if data_started else (
+            "failed", "SMTP connection, TLS or authentication failed.")
+    finally:
+        if conn:
+            try:
+                conn.quit()
+            except (OSError, smtplib.SMTPException):
+                pass
+
+
+def probe(host, port, security, login, password, timeout=15):
+    """Authenticate without sending an SMTP envelope or DATA."""
+    conn = None
+    try:
+        ctx = ssl.create_default_context()
+        if security == "ssl":
+            conn = smtplib.SMTP_SSL(host, port, timeout=timeout, context=ctx)
+        elif security == "starttls":
+            conn = smtplib.SMTP(host, port, timeout=timeout)
+            conn.ehlo()
+            conn.starttls(context=ctx)
+            conn.ehlo()
+        else:
+            return False
+        conn.login(login, password)
+        return True
+    except (OSError, smtplib.SMTPException, UnicodeError):
+        return False
+    finally:
+        if conn:
+            try:
+                conn.quit()
+            except (OSError, smtplib.SMTPException):
+                pass

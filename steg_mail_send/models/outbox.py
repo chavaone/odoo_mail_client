@@ -1,0 +1,229 @@
+"""Private per-user drafts and durable SMTP outbox. No direct user CRUD ACL."""
+import base64
+import os
+import uuid
+import logging
+
+from odoo import _, api, fields, models
+from odoo.exceptions import AccessError, UserError
+
+from odoo.addons.steg_mail.services import imap_readonly as transport, mime
+from ..services import outgoing, imap_write
+
+_logger = logging.getLogger(__name__)
+
+
+class Outbox(models.Model):
+    _name = "steg.mail.outbox"
+    _description = "Private mail draft and delivery record"
+    _order = "write_date desc, id desc"
+
+    account_id = fields.Many2one("steg.mail.account", required=True, index=True, ondelete="restrict")
+    owner_id = fields.Many2one("res.users", required=True, index=True, ondelete="restrict")
+    token = fields.Char(required=True, index=True)
+    data = fields.Json(required=True)
+    mode = fields.Selection([("new", "New"), ("reply", "Reply"), ("reply_all", "Reply all"), ("forward", "Forward")], required=True)
+    source_id = fields.Many2one("steg.mail.message", ondelete="set null")
+    document_model = fields.Char()
+    document_id = fields.Integer()
+    state = fields.Selection([
+        ("draft", "Draft"), ("queued", "Queued"), ("sending", "Sending / check if interrupted"),
+        ("sent", "Sent"), ("partial", "Partially accepted"), ("failed", "Failed"),
+        ("uncertain", "Delivery uncertain"), ("cancelled", "Cancelled"),
+    ], default="draft", required=True, index=True)
+    raw = fields.Binary(attachment=False)
+    envelope_from = fields.Char()
+    envelope_to = fields.Json()
+    sent_message_id = fields.Many2one("steg.mail.message", ondelete="set null")
+    diagnostic = fields.Char()
+    history_status = fields.Char()
+    _sql_constraints = [("owner_token_unique", "unique(owner_id, token)", "Draft token already exists.")]
+
+    @api.model
+    def _account(self, account_id):
+        if type(account_id) is not int or account_id <= 0:
+            raise AccessError(_("Invalid mailbox."))
+        account = self.env["steg.mail.message"]._client_editable_accounts().filtered(lambda a: a.id == account_id)
+        if not account or not account.sudo().smtp_enabled:
+            raise AccessError(_("Sending is not enabled for this mailbox or user."))
+        return account
+
+    @api.model
+    def _owned(self, draft_id):
+        if type(draft_id) is not int or draft_id <= 0:
+            raise AccessError(_("Draft unavailable."))
+        record = self.sudo().search([("id", "=", draft_id), ("owner_id", "=", self.env.uid)], limit=1)
+        if not record:
+            raise AccessError(_("Draft unavailable."))
+        self._account(record.account_id.id)
+        return record
+
+    @api.model
+    def _target(self, account, model, rid):
+        if not model and not rid:
+            return False
+        if not account.sudo().chatter_publish_sent:
+            raise AccessError(_("Native chatter publication is disabled for this mailbox."))
+        policy, doc = self.env["steg.mail.document.link"]._document(model, rid, editing=True)
+        if not policy.publish_client_sent:
+            raise AccessError(_("Native publication is disabled for this document type."))
+        return policy, doc
+
+    @api.model
+    def draft_save(self, account_id, token, data, mode="new", source_id=False, target=None, queue=False):
+        account = self._account(account_id)
+        if not isinstance(token, str):
+            raise UserError(_("Invalid draft token."))
+        try:
+            if str(uuid.UUID(token)) != token:
+                raise ValueError
+        except ValueError:
+            raise UserError(_("Invalid draft token.")) from None
+        if mode not in ("new", "reply", "reply_all", "forward") or type(queue) is not bool:
+            raise UserError(_("Invalid compose operation."))
+        source = self.env["steg.mail.message"].browse()
+        if mode != "new":
+            source = self.env["steg.mail.message"]._client_record(source_id)
+            if source.account_id != account:
+                raise AccessError(_("Replies and forwards must use the source mailbox."))
+        elif source_id:
+            raise UserError(_("Invalid source."))
+        if target is not None and not isinstance(target, dict):
+            raise UserError(_("Invalid chatter target."))
+        model = (target or {}).get("model") or False
+        rid = (target or {}).get("id") or 0
+        self._target(account, model, rid)
+        if queue and os.environ.get("STEG_MAIL_ALLOWED_DB") != self.env.cr.dbname:
+            raise UserError(_("Sending is disabled in this database."))
+        try:
+            values = outgoing.normalized(data, require_recipient=queue)
+        except outgoing.ComposeError as exc:
+            raise UserError(str(exc)) from None
+        # Serialize duplicate clicks and client retries by token/account.
+        if not account.sudo()._lock():
+            raise UserError(_("Mailbox busy. Try again."))
+        record = self.sudo().search([("owner_id", "=", self.env.uid), ("token", "=", token)], limit=1)
+        if record and record.account_id.id != account_id:
+            raise UserError(_("This draft belongs to another mailbox."))
+        if record and record.state != "draft":
+            # Safe response to a retry after the first request committed.
+            return {"id": record.id, "state": record.state}
+        vals = {"account_id": account.id, "owner_id": self.env.uid, "token": token,
+                "mode": mode, "source_id": source.id or False, "data": values,
+                "document_model": model, "document_id": rid}
+        if queue:
+            refs, reply = [], None
+            if mode in ("reply", "reply_all"):
+                refs = mime.thread_tokens(source.references_header, source.in_reply_to, source.message_id_header)
+                reply = (mime.thread_tokens(source.message_id_header) or [None])[0]
+            try:
+                raw, sender, recipients = outgoing.build(account.email, values, references=refs, in_reply_to=reply)
+                if len(raw) > 8 * 1024 * 1024:
+                    raise outgoing.ComposeError("Encoded mail exceeds 8 MB.")
+            except outgoing.ComposeError as exc:
+                raise UserError(str(exc)) from None
+            vals.update(state="queued", raw=base64.b64encode(raw), envelope_from=sender, envelope_to=recipients)
+        if record:
+            record.write(vals)
+        else:
+            record = self.sudo().create(vals)
+        return {"id": record.id, "state": record.state}
+
+    @api.model
+    def draft_list(self):
+        accounts = self.env["steg.mail.message"]._client_editable_accounts()
+        records = self.sudo().search([("owner_id", "=", self.env.uid), ("account_id", "in", accounts.ids)], limit=100)
+        return [{"id": r.id, "account": r.account_id.name, "subject": (r.data or {}).get("subject") or _("(No subject)"),
+                 "state": r.state, "diagnostic": r.diagnostic or "", "history": r.history_status or "",
+                 "message_id": r.sent_message_id.id or False} for r in records]
+
+    @api.model
+    def draft_read(self, draft_id):
+        row = self._owned(draft_id)
+        if row.state != "draft":
+            raise UserError(_("Only drafts can be edited."))
+        if row.source_id:
+            self.env["steg.mail.message"]._client_record(row.source_id.id)
+        target = self._target(row.account_id, row.document_model, row.document_id)
+        return {"account_id": row.account_id.id, "token": row.token, "data": row.data, "mode": row.mode,
+                "source_id": row.source_id.id or False,
+                "target": {"model": target[1]._name, "id": target[1].id,
+                           "name": target[1].display_name} if target else False}
+
+    @api.model
+    def draft_cancel(self, draft_id):
+        row = self._owned(draft_id)
+        self.env.cr.execute("SELECT id FROM steg_mail_outbox WHERE id = %s FOR UPDATE", (row.id,))
+        row.invalidate_recordset(["state"])
+        if row.state not in ("draft", "queued"):
+            raise UserError(_("Only drafts and queued mail can be cancelled."))
+        row.write({"state": "cancelled"})
+        return True
+
+    @api.model
+    def _cron_send(self):
+        # Commit the claim BEFORE SMTP. If the worker crashes or delivery becomes
+        # ambiguous, the item remains 'sending'/'uncertain' and is NEVER retried.
+        if os.environ.get("STEG_MAIL_ALLOWED_DB") != self.env.cr.dbname:
+            return
+        self.env.cr.execute("SELECT id FROM steg_mail_outbox WHERE state='queued' ORDER BY id FOR UPDATE SKIP LOCKED LIMIT 1")
+        item = self.env.cr.fetchone()
+        if not item:
+            return
+        row = self.sudo().browse(item[0])
+        row.write({"state": "sending"})
+        self.env.cr.commit()
+        try:
+            row.invalidate_recordset()
+            account = row.account_id
+            caller = self.with_user(row.owner_id)
+            caller._account(account.id)
+            caller._target(account, row.document_model, row.document_id)
+            if row.source_id:
+                self.env["steg.mail.message"].with_user(row.owner_id)._client_record(row.source_id.id)
+            if not account._lock():
+                # No SMTP attempted; can safely return to queue.
+                row.state = "queued"
+                return
+            password = transport.get_secret(self.env.cr.dbname, account.smtp_secret_env)
+            if outgoing.addresses(account.email, required=True) != [row.envelope_from]:
+                raise UserError(_("Mailbox sender changed after queueing."))
+            raw = base64.b64decode(row.with_context(bin_size=False).raw)
+        except (AccessError, UserError, transport.MailError, outgoing.ComposeError, ValueError):
+            row.write({"state": "failed", "diagnostic": _("Configuration, authorization or draft data changed. Nothing sent.")})
+            return
+        state, detail = outgoing.deliver(account.smtp_host, account.smtp_port, account.smtp_security,
+                                         account.smtp_login, password, row.envelope_from, row.envelope_to, raw)
+        row.write({"state": state, "diagnostic": detail or False})
+        if state not in ("sent", "partial"):
+            return
+        try:
+            with self.env.cr.savepoint():
+                msg = self.env["steg.mail.message"]._index_outgoing(account, raw, "client", "client:" + row.token)
+                row.sent_message_id = msg
+        except Exception:
+            # Delivery already happened; never convert it into a retryable failure.
+            _logger.exception("STEG Mail post-send history failed for outbox %s", row.id)
+            row.history_status = _("Delivered; local history or chatter publication failed. Review manually.")
+        if row.sent_message_id and row.document_model:
+            try:
+                with self.env.cr.savepoint():
+                    row._publish_native(row.sent_message_id)
+            except Exception:
+                _logger.exception("STEG Mail native publication failed for outbox %s", row.id)
+                row.history_status = _("Delivered; native chatter publication failed. Review manually.")
+        if account.smtp_sent_mode == "append":
+            try:
+                folder = account.smtp_sent_folder_id
+                if not folder or not folder.present or not folder.selectable or folder.account_id != account:
+                    raise transport.MailError("Sent folder unavailable.")
+                with account._connection() as session:
+                    imap_write.append_sent(session, folder.wire_key, raw)
+            except transport.MailError:
+                row.history_status = (row.history_status or "") + _(" Sent copy uncertain/unavailable; do not resend.")
+        # Drop duplicated draft attachment and BCC data after success. The
+        # canonical sent record keeps the exact MIME without BCC.
+        if row.sent_message_id:
+            row.data = {"subject": (row.data or {}).get("subject", "")}
+            row.raw = False
+            row.envelope_to = False

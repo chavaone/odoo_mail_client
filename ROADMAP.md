@@ -22,12 +22,13 @@
 - Pruebas contra acceso indirecto, revocación de permisos, referencias huérfanas, reconocimiento de movimiento de correo.
 - No notificar seguidores ni suscribirlos automáticamente. No envío todavía.
 
-## V0.4: SMTP y sincronización bidireccional
+## V0.4 (18.0.0.4.0): SMTP y sincronización bidireccional (implementado para pruebas)
 - Cola propia, envío, respuesta, responder a todos, reenvío, CC/CCO, borradores y firma.
 - Identidades de envío autorizadas, copia en Sent sin duplicarla, tratamiento de entregas inciertas.
 - Flags, movimientos y papelera con permisos y configuración por cuenta; sin eliminación definitiva por defecto.
-- Desde chatter: redactar/responder vía buzón explícito y enlazar la comunicación resultante.
-- Integración de los envíos normales del chatter con Sent solo si se selecciona una cuenta autorizada; no interceptar notificaciones automáticas ni Mail Marketing.
+- Redactar/responder siempre desde el cliente independiente. Publicar tras SMTP una entrada real en el chatter nativo del documento autorizado, con sugerencia de destino por conversación/contacto y posibilidad de no publicar. Sin reenvío ni notificación duplicada.
+- Capturar los envíos nativos confirmados de Odoo a Enviados del cliente por identidad From y política de cuenta/modelo. No enviar desde el addon a través del chatter y no interceptar notificaciones automáticas ni Mail Marketing.
+- Copias locales de enviados y APPEND opt-in para el cliente; el historial de envíos nativos de Odoo es una representación local, no una copia exacta del MIME de transporte. Sin borrado definitivo ni reintentos de entrega incierta.
 
 ## V0.5: colaboración y plantillas
 - steg_mail_collaboration: estados de conversación, etiquetas y notas internas. No asignaciones ni actividades en alcance inicial.
@@ -40,4 +41,4 @@
 - Revisión de permisos de documentos, adjuntos, búzones y chatter, y del entorno de pruebas.
 - Documentación de despliegue, copia de seguridad, retención y desconexión.
 
-La v0.3 incorpora dos addons opcionales para contactos/afiliación y chatter, con perfiles configurables y referencias privadas. La escritura IMAP/SMTP se mantiene en v0.4. Queda pendiente instalar y validar las versiones dentro de Odoo 18 y con un proveedor IMAP real.
+La v0.4 incorpora `steg_mail_send` para envío, escritura IMAP configurable y sincronización de envíos con el chatter habitual, sin usar el chatter como compositor del cliente. Queda pendiente instalar y validar las versiones dentro de Odoo 18 y con un proveedor IMAP real.

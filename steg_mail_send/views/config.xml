@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<odoo>
+    <record id="view_account_send_config" model="ir.ui.view">
+        <field name="name">steg.mail.account.form.send</field>
+        <field name="model">steg.mail.account</field>
+        <field name="inherit_id" ref="steg_mail.view_mail_account_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//notebook" position="inside">
+                <page string="SMTP and write synchronization" groups="steg_mail.group_steg_mail_admin">
+                    <group>
+                        <group string="SMTP">
+                            <field name="smtp_enabled"/>
+                            <field name="smtp_host" invisible="not smtp_enabled"/>
+                            <field name="smtp_port" invisible="not smtp_enabled"/>
+                            <field name="smtp_security" invisible="not smtp_enabled"/>
+                            <field name="smtp_login" invisible="not smtp_enabled"/>
+                            <field name="smtp_secret_env" invisible="not smtp_enabled"/>
+                            <button name="action_test_smtp" type="object" string="Test SMTP authentication" invisible="not smtp_enabled" class="btn-secondary"/>
+                            <field name="smtp_signature" invisible="not smtp_enabled"/>
+                            <field name="smtp_sent_mode" invisible="not smtp_enabled"/>
+                            <field name="smtp_sent_folder_id" invisible="not smtp_enabled or smtp_sent_mode != 'append'"
+                                   domain="[('account_id','=',id),('present','=',True),('selectable','=',True)]"
+                                   options="{'no_create':True}"/>
+                        </group>
+                        <group string="Synchronization">
+                            <field name="imap_write_enabled"/>
+                            <field name="chatter_publish_sent"/>
+                            <field name="chatter_import_sent"/>
+                        </group>
+                    </group>
+                    <div class="text-muted">Native chatter publication follows document access rules; importing sent chatter emails makes the outgoing copy readable by all members of this mailbox. Enable deliberately.</div>
+                </page>
+            </xpath>
+        </field>
+    </record>
+    <record id="view_policy_sent_config" model="ir.ui.view">
+        <field name="name">steg.mail.document.policy.form.send</field>
+        <field name="model">steg.mail.document.policy</field>
+        <field name="inherit_id" ref="steg_mail_chatter.view_document_policy_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='allow_conversation']" position="after">
+                <field name="publish_client_sent"/>
+                <field name="import_chatter_sent"/>
+            </xpath>
+        </field>
+    </record>
+</odoo>

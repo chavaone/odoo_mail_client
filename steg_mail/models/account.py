@@ -208,7 +208,7 @@ class MailAccount(models.Model):
         for account in self.sudo().with_context(active_test=False).search([]):
             cutoff = fields.Datetime.now() - timedelta(days=account.cache_days)
             messages = self.env["steg.mail.message"].sudo().search([
-                ("account_id", "=", account.id), ("preview_cached_at", "<", cutoff)], limit=1000)
+                ("account_id", "=", account.id), ("preview_cached_at", "<", cutoff)] + self.env["steg.mail.message"]._cache_expiry_domain(), limit=1000)
             messages.write({"preview_text": False, "preview_html": False, "preview_complete": False, "preview_cached_at": False})
         self.env["steg.mail.sync.log"].sudo().search([
             ("started", "<", fields.Datetime.now() - timedelta(days=90))], limit=1000).unlink()

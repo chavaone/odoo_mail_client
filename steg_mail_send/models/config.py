@@ -1,0 +1,68 @@
+from odoo import _, api, fields, models
+from odoo.exceptions import UserError, ValidationError
+
+from odoo.addons.steg_mail.services.imap_readonly import SECRET_RE, MailError, get_secret
+from ..services.outgoing import addresses, ComposeError, probe
+
+ADMIN = "steg_mail.group_steg_mail_admin"
+
+
+class Account(models.Model):
+    _inherit = "steg.mail.account"
+
+    smtp_enabled = fields.Boolean(default=False, groups=ADMIN, string="Enable SMTP sending")
+    smtp_host = fields.Char(groups=ADMIN)
+    smtp_port = fields.Integer(default=465, groups=ADMIN)
+    smtp_security = fields.Selection([("ssl", "Implicit TLS"), ("starttls", "STARTTLS")], default="ssl", groups=ADMIN)
+    smtp_login = fields.Char(groups=ADMIN)
+    smtp_secret_env = fields.Char(groups=ADMIN)
+    smtp_signature = fields.Text(groups=ADMIN, help="Optional plain text signature for new email and replies.")
+    smtp_sent_mode = fields.Selection([("local", "Local copy / provider saves Sent"),
+                                       ("append", "Append to specific IMAP Sent folder")],
+                                      default="local", required=True, groups=ADMIN)
+    smtp_sent_folder_id = fields.Many2one("steg.mail.folder", groups=ADMIN, ondelete="restrict")
+    imap_write_enabled = fields.Boolean(default=False, groups=ADMIN, string="Allow IMAP read/star flags and moves")
+    chatter_publish_sent = fields.Boolean(default=False, groups=ADMIN, string="Publish client sends to selected native chatter")
+    chatter_import_sent = fields.Boolean(default=False, groups=ADMIN,
+        string="Include sent native chatter emails in this mailbox",
+        help="Copies qualifying Odoo chatter emails to the shared mailbox. ALL members can read that outgoing copy.")
+
+    @api.constrains("smtp_enabled", "smtp_host", "smtp_port", "smtp_security", "smtp_login", "smtp_secret_env",
+                    "smtp_sent_mode", "smtp_sent_folder_id", "email")
+    def _check_smtp(self):
+        for rec in self:
+            if rec.smtp_enabled:
+                try:
+                    valid = len(addresses(rec.email, required=True)) == 1
+                except ComposeError:
+                    valid = False
+                if not valid or not rec.smtp_host or any(c.isspace() for c in rec.smtp_host) or "://" in rec.smtp_host:
+                    raise ValidationError(_("Configure one mailbox address and a valid SMTP hostname."))
+                if not 1 <= rec.smtp_port <= 65535 or rec.smtp_security not in ("ssl", "starttls") or not rec.smtp_login:
+                    raise ValidationError(_("Configure authenticated SMTP with TLS."))
+                if not SECRET_RE.fullmatch(rec.smtp_secret_env or ""):
+                    raise ValidationError(_("Use a secret environment variable with the STEG_MAIL_SECRET_ prefix."))
+            if rec.smtp_sent_mode == "append" and (not rec.smtp_sent_folder_id or rec.smtp_sent_folder_id.account_id != rec):
+                raise ValidationError(_("Select a Sent folder belonging to this mailbox."))
+
+    def action_test_smtp(self):
+        self._assert_admin()
+        account = self.sudo()
+        if not account.active or not account.smtp_enabled:
+            raise UserError(_("Enable SMTP on this active mailbox first."))
+        try:
+            secret = get_secret(self.env.cr.dbname, account.smtp_secret_env)
+        except MailError:
+            raise UserError(_("SMTP secret or database authorization unavailable.")) from None
+        if not probe(account.smtp_host, account.smtp_port, account.smtp_security, account.smtp_login, secret):
+            raise UserError(_("SMTP TLS connection or authentication failed."))
+        return self._notification(_("SMTP authentication successful. No email was sent."))
+
+
+class Policy(models.Model):
+    _inherit = "steg.mail.document.policy"
+
+    publish_client_sent = fields.Boolean(default=False, string="Allow native chatter publication from mail client",
+        help="Native chatter content follows document permissions, not mailbox membership. Publication is explicit in the composer.")
+    import_chatter_sent = fields.Boolean(default=False, string="Include confirmed chatter email sends in client",
+        help="Outgoing email copies follow mailbox permissions. Internal notes and automated notifications are excluded.")

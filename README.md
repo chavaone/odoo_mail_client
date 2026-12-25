@@ -1,10 +1,10 @@
 # STEG Mail / Odoo Mail Client
 
-Aplicación de correo para Odoo 18 Community. **v0.3 de pruebas (18.0.0.3.0)**.
+Aplicación de correo para Odoo 18 Community. **v0.4 de pruebas (18.0.0.4.0)**.
 Consulte [ROADMAP.md](ROADMAP.md) para el plan, incluida la integración con chatter.
 Licencia AGPL-3.0.
 
-## Qué hace el núcleo (v0.1–v0.3)
+## Qué hace el núcleo (v0.1–v0.4)
 
 - Cliente OWL de tres paneles integrado en el backend de Odoo, con navegación adaptativa a pantallas estrechas.
 - Bandeja de entrada unificada, lista de cuentas y carpetas/subcarpetas, enviados, no leídos y destacados, indexación y paginación.
@@ -14,7 +14,45 @@ Licencia AGPL-3.0.
 - Indexación de metadatos de adjuntos y descarga bajo demanda, siempre autenticada y limitada por la pertenencia al buzón. No se crean adjuntos públicos ni se almacena el fichero binario.
 - Reconciliación de mensajes por huella SHA-256 del mensaje RFC completo al consultarlo. Las ubicaciones IMAP se conservan; las referencias antiguas siguen resolviendo al mensaje canónico. No fusiona por Message-ID ni entre cuentas.
 - Cuentas IMAP con TLS verificado (TLS implícito o STARTTLS), autorización explícita por cuenta, registro de sincronización, caché configurable.
-- Sigue siendo **estrictamente de solo lectura respecto a IMAP**: EXAMINE, UID SEARCH, UID FETCH BODY.PEEK. Sin SMTP ni acciones de escritura.
+- El núcleo sin el addon de envío sigue siendo **de solo lectura respecto a IMAP**. El addon opcional v0.4 activa SMTP y operaciones IMAP explícitas por cuenta.
+
+## Novedades de v0.4: envío y chatter bidireccional
+
+Instalar el addon **STEG Mail - Send and Synchronize** (`steg_mail_send`). Depende de los tres addons anteriores (`steg_mail`, `steg_mail_partner`, `steg_mail_chatter`). Los tres se versionan a 18.0.0.4.0.
+
+### Cliente de correo y cola
+
+- Redactar desde el propio cliente, responder, responder a todos, reenviar; destinatarios To/CC/CCO, texto plano, firma por cuenta, adjuntos subidos (hasta 10 y 5 MB en total). Los identificadores de respuesta se construyen desde la cabecera del mensaje original, no de texto introducido por el usuario; el reenvío permite adjuntar expresamente el original completo (.eml).
+- Borradores personales persistentes y bandeja de salida: guardar, editar y cancelar borradores o correos todavía en cola. Solo el propietario con rol editor/manager y acceso al buzón puede modificarlos. El CCO nunca se incorpora a la copia MIME ni al chatter.
+- La entrega SMTP se realiza en una cola independiente de Odoo, con TLS autenticado y contraseña procedente de una variable de entorno. Se comprueba de nuevo la pertenencia al buzón y el permiso de publicación cuando se procesa el correo. El estado Sent indica aceptación por SMTP, no entrega final en el destino.
+- La acción planificada reclama cada elemento de forma persistente **antes** de hacer SMTP; un envío interrumpido o incierto no se reintenta automáticamente. No volver a enviar sin comprobar el servidor y los destinatarios. Los envíos parciales quedan señalados como tales.
+- Los enviados confirmados se conservan localmente (incluida la copia MIME y adjuntos, salvo CCO). Esta copia no caduca con la caché IMAP. Revisar la retención de datos y copias de seguridad. Si el proveedor no guarda enviados automáticamente, se puede seleccionar una carpeta y habilitar APPEND. No habilitar a la vez la copia automática del proveedor y APPEND, pues podría duplicar enviados. La deduplicación entre índice local y remoto utiliza exclusivamente contenido completo idéntico; si el proveedor modifica bytes, pueden quedar dos versiones.
+- IMAP configurable: marcar leído/no leído, destacado/no destacado y mover una ubicación concreta a otra carpeta del mismo buzón. Verifica UIDVALIDITY y UID y exige soporte UID MOVE; no utiliza COPY + DELETE ni EXPUNGE. Para papelera, mover a una carpeta papelera existente. El destino se indexa en la siguiente sincronización; no hay borrado definitivo ni escritura automática por el mero hecho de leer.
+
+### Chatter: compartir historial, no redactar desde el chatter
+
+**Cliente → chatter:** el compositor sigue siendo independiente de Odoo mail.thread. Si se permite la publicación en la cuenta y en el tipo de documento, el cliente sugiere el documento enlazado desde la conversación o el único contacto coincidente con To. Si existe una sola sugerencia se selecciona de forma visible; se puede quitar, cambiar o buscar otro documento autorizado antes de enviar. Tras aceptación SMTP, crea una entrada real en la cronología habitual del chatter (entrada interna rotulada como email enviado, con asunto, remitente, To, CC y cuerpo). No ejecuta `message_post`, no envía de nuevo, no suscribe seguidores, ni genera notificaciones. Mantiene también la referencia privada de v0.3. No se publica CCO ni contenido binario de adjuntos; los nombres de adjuntos aparecen en el registro.
+
+**Chatter → cliente:** cuando Odoo confirma un envío nativo de un documento permitido, el hook de `mail.mail` de Odoo 18 encola una copia del historial antes de que Odoo elimine su registro temporal; el cron de captura la incorpora a Enviados del buzón cuya dirección coincide de forma única con el From configurado en Odoo. No recablea las rutas de envío de Odoo ni vuelve a enviar ese correo. Se excluyen notas internas, notificaciones automáticas, mensajes de sistema, Discuss y Mail Marketing. No se importan correos históricos anteriores a la activación. La copia representa la comunicación del chatter, no necesariamente el MIME SMTP exacto, su envoltorio personalizado o todos los destinatarios si Odoo sólo confirma una parte del lote. Se incorporan los adjuntos binarios estáticos que caben en los límites. Se conserva localmente, sin APPEND de un MIME reconstruido. Si el servidor de Odoo reescribe el From, revisar el mapeo antes de habilitar.
+
+**Permisos:** una entrada nativa del chatter la pueden leer los usuarios internos con acceso al documento, aunque no pertenezcan al buzón. Una copia de correo del chatter en Enviados la pueden leer todos los miembros del buzón, aunque no puedan abrir el documento. Estas dos transferencias se activan expresamente por cuenta **y** por tipo de documento; están desactivadas por defecto. El enlace de navegación sigue verificando ambos permisos. No habilitar transferencias en buzones/documentos confidenciales sin revisar sus ámbitos de acceso. Los mensajes de v0.3 enlazados sin enviar siguen siendo referencias privadas; no se vuelcan al chatter automáticamente.
+
+### Actualizar desde v0.3
+
+1. Hacer copia de seguridad; actualizar el repositorio y reiniciar Odoo. Actualizar los tres addons existentes `steg_mail,steg_mail_partner,steg_mail_chatter`.
+2. Actualizar lista de Apps, quitar el filtro Apps si es necesario e instalar `steg_mail_send`. Recargar navegador.
+3. En Mail > Configuration > Mail accounts > SMTP and write synchronization, marcar Enable SMTP sending, configurar host, puerto, TLS (465 implícito o 587 STARTTLS), login y nombre de variable `STEG_MAIL_SECRET_...`. El proveedor STEG usa `steg-gal.correoseguro.dinaserver.com` como SMTP según la configuración facilitada anteriormente; comprobar los datos concretos del buzón. Probar autenticación con Test SMTP authentication; no envía correo.
+4. Definir `STEG_MAIL_ALLOWED_DB` con el nombre exacto de la **base dedicada de pruebas** y el secreto de la cuenta de pruebas. No habilitar los secretos de producción en clones. No guardar contraseñas en Odoo o Git.
+5. Conceder rol Editor o Manager a los usuarios que puedan enviar. Activar la acción planificada **STEG Mail: deliver queued email** (desactivada al instalar). El cron procesa un correo por ejecución; el cron de captura de chatter está activo y sólo indexa capturas locales. El cron IMAP existente sigue siendo independiente.
+6. Si se desea escribir en IMAP, habilitar Allow IMAP read/star flags and moves y revisar carpetas. Probar inicialmente sin APPEND con un buzón de pruebas.
+7. Para sincronizar el chatter, habilitar las dos opciones de chatter de la cuenta y las correspondientes opciones de Mail > Configuration > Chatter documents en Contactos y otros tipos que interesen. Revisar los permisos y probar un correo de prueba en **cada sentido**. Para cliente → chatter verificar la sugerencia de documento antes de enviar. Para chatter → cliente, enviar desde el chatter normal de Odoo usando la dirección de la cuenta y esperar al cron de captura.
+8. En Enviados del cliente se muestran las copias confirmadas, incluso si no tienen una ubicación IMAP. En Drafts and outbox se pueden consultar los estados y resultados del envío. Verificar que la entrada de chatter no ha generado otra entrega.
+
+Alternativa CLI según vuestro despliegue (sin habilitar secretos en la base de pruebas):
+```bash
+odoo -d odoo_test_mail --addons-path=/path/odoo/addons,/path/this/repository -u steg_mail,steg_mail_partner,steg_mail_chatter --stop-after-init
+odoo -d odoo_test_mail --addons-path=/path/odoo/addons,/path/this/repository -i steg_mail_send --stop-after-init
+```
 
 ## Novedades de v0.3
 
@@ -79,11 +117,11 @@ La variable `STEG_MAIL_ALLOWED_DB` es un permiso externo a la base: sin coincide
 Las cuentas archivadas no sincronizan. Las cabeceras históricas se conservan aunque el mensaje desaparezca; no hay borrado automático de esas cabeceras. Las vistas previas caducan según el parámetro de la cuenta; los logs caducan a los 90 días. Los superusuarios técnicos siguen siendo privilegiados.
 La autorización del cliente se restringe a la pertenencia explícita, incluso para el administrador de cuentas.
 
-## Límites deliberados de v0.3
+## Límites de la v0.4
 
-- No incorpora todavía SMTP, respuestas, reenvíos, borradores, notas ni modificaciones IMAP. Estos son los siguientes hitos. El chatter permite consultar referencias, pero no enviar correos desde él.
+- No incorpora todavía estados de colaboración, etiquetas, notas internas propias del cliente ni plantillas. El compositor v0.4 utiliza texto plano. No envía desde el chatter del addon ni modifica la operativa nativa de envío de Odoo.
 - El inventario UID de cada carpeta se consulta completo y las cabeceras/flags se actualizan por lotes. No es tiempo real. La bandeja unificada solo incluye carpetas identificadas como INBOX; Enviados solo las anunciadas por el servidor con el atributo especial Sent. Las demás siguen navegables individualmente.
-- Leer en Odoo no cambia la bandera IMAP ni marca el mensaje como leído. Los estados de lectura reflejan la última sincronización realizada.
+- Leer en Odoo por sí solo no cambia la bandera IMAP. Se puede marcar explícitamente leído/no leído desde el cliente si se habilitó escritura en la cuenta.
 - La búsqueda remota se limita a una carpeta concreta y a 100 resultados. Algunos proveedores no admiten CHARSET UTF-8 en SEARCH.
 - La vista previa y la descarga de adjuntos requieren descargar temporalmente el mensaje íntegro y comprobar su tamaño. Se aplica el límite configurable de la cuenta (5 MB por defecto, máximo 20 MB). Mensajes más grandes no se descargan; la consulta parcial de adjuntos por MIME se deja para una optimización posterior. No hay previsualización activa de PDF/HTML ni apertura de enlaces de correo.
 - Los metadatos de adjuntos se indexan al abrir el mensaje, no durante la sincronización inicial.
@@ -93,15 +131,17 @@ La autorización del cliente se restringe a la pertenencia explícita, incluso p
 
 ## Validación
 
-Pruebas del transporte, MIME e identificación de direcciones (solo biblioteca estándar Python):
+Pruebas del transporte, MIME, identificación de direcciones, SMTP y comandos IMAP (solo biblioteca estándar Python):
 ```bash
 python3 -m unittest discover -s tests -v
 ```
 
 Pruebas ORM/ACL preparadas para Odoo (requieren instalación real y base de datos de pruebas):
 ```bash
-odoo -d odoo_test_mail --addons-path=/path/odoo/addons,/path/this/repository -i steg_mail,steg_mail_partner,steg_mail_chatter --test-enable --test-tags /steg_mail,/steg_mail_partner,/steg_mail_chatter --stop-after-init
+odoo -d odoo_test_mail --addons-path=/path/odoo/addons,/path/this/repository -i steg_mail,steg_mail_partner,steg_mail_chatter,steg_mail_send --test-enable --test-tags /steg_mail,/steg_mail_partner,/steg_mail_chatter,/steg_mail_send --stop-after-init
 ```
 Adaptar el comando y las rutas a la instalación. Ejecutar sin los secretos habilitados. Comprobar especialmente el arranque de assets OWL, actualización desde v0.1, acceso por buzón, adjuntos, agrupación, búsqueda remota y sincronización con un buzón dedicado antes de producción.
 
 En v0.3 se añaden casos ORM de historial por contacto, direcciones duplicadas, referencias de chatter, respuestas indexadas futuras y revocación del acceso. Estas pruebas requieren Odoo 18; no se han ejecutado en el entorno de desarrollo. Comprobar manualmente los assets, perfiles reales de afiliación y el diálogo del chatter antes de producción.
+
+Para v0.4 también se prepararon pruebas ORM de la entrada nativa del chatter sin doble envío, de la privacidad del CCO, de la visibilidad en Enviados y de captura de Odoo sin duplicación. Estas pruebas ORM no se pudieron ejecutar sin Odoo. Las pruebas unitarias no contactan con SMTP/IMAP real.

@@ -1,0 +1,126 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+    <t t-name="steg_mail_send.Compose">
+        <Dialog title="title" size="'lg'">
+            <div t-if="state.error" class="alert alert-warning" role="alert" t-esc="state.error"/>
+            <div t-if="state.initialized" class="d-grid gap-2">
+                <label class="d-flex gap-2 align-items-center">
+                    <span class="text-muted" style="min-width:70px">From</span>
+                    <select class="form-select" t-on-change="changeAccount" t-att-disabled="state.mode !== 'new' or state.draftId or state.busy">
+                        <option t-foreach="props.accounts" t-as="a" t-key="a.id" t-att-value="a.id"
+                                t-att-selected="a.id === state.accountId" t-esc="a.email"/>
+                    </select>
+                </label>
+                <label class="d-flex gap-2 align-items-center"><span class="text-muted" style="min-width:70px">To</span>
+                    <input class="form-control" t-att-value="state.data.to" t-on-input="changeTo" t-on-blur="suggestTargets" placeholder="name@example.org" maxlength="4000"/>
+                </label>
+                <label class="d-flex gap-2 align-items-center"><span class="text-muted" style="min-width:70px">Cc</span>
+                    <input class="form-control" t-model="state.data.cc" maxlength="4000"/>
+                </label>
+                <label class="d-flex gap-2 align-items-center"><span class="text-muted" style="min-width:70px">Bcc</span>
+                    <input class="form-control" t-model="state.data.bcc" maxlength="4000"/>
+                </label>
+                <label class="d-flex gap-2 align-items-center"><span class="text-muted" style="min-width:70px">Subject</span>
+                    <input class="form-control" t-model="state.data.subject" maxlength="500"/>
+                </label>
+                <textarea class="form-control" rows="12" maxlength="120000" t-model="state.data.body" aria-label="Message body" placeholder="Write your email..."/>
+                <div class="d-flex flex-wrap gap-2 align-items-center">
+                    <label class="btn btn-outline-secondary btn-sm mb-0"><i class="fa fa-paperclip"/> Attach files
+                        <input type="file" multiple="multiple" class="d-none" t-on-change="addFiles" t-att-disabled="state.busy"/>
+                    </label>
+                    <span t-foreach="state.data.attachments" t-as="file" t-key="file_index" class="badge text-bg-light">
+                        <t t-esc="file.name"/> <button class="btn btn-sm p-0" type="button" t-on-click="() => this.removeFile(file_index)" title="Remove attachment"><i class="fa fa-times"/></button>
+                    </span>
+                </div>
+                <div t-if="state.mode === 'forward'" class="small text-muted">Original files are not included automatically. <button class="btn btn-link btn-sm" t-on-click="attachOriginal" t-att-disabled="state.busy">Attach complete original (.eml)</button></div>
+                <div t-if="account?.can_publish" class="border rounded p-3 mt-2">
+                    <div class="fw-semibold">Native chatter history</div>
+                    <div t-if="state.target" class="d-flex align-items-center gap-2 mt-2">
+                        <span class="badge text-bg-success">Will publish</span>
+                        <span t-esc="state.target.name"/>
+                        <button class="btn btn-sm btn-outline-secondary ms-auto" t-on-click="clearTarget">Do not publish</button>
+                    </div>
+                    <div t-else="" class="text-muted small mt-1">No native chatter publication selected.</div>
+                    <div class="small text-muted mt-2">The body, To and Cc will be visible to internal users allowed to read this document, even without mailbox access. Bcc and file contents stay in the mailbox.</div>
+                    <div class="d-flex gap-2 mt-2">
+                        <input class="form-control form-control-sm" t-model="state.query" placeholder="Find an eligible document..."/>
+                        <button class="btn btn-sm btn-outline-secondary" t-on-click="searchDocuments">Search</button>
+                    </div>
+                    <div t-foreach="state.targets" t-as="target" t-key="target.model + ':' + target.id" class="d-flex gap-2 align-items-center mt-2">
+                        <span class="flex-grow-1" t-esc="target.name"/>
+                        <span class="text-muted small" t-esc="target.label or target.model"/>
+                        <button class="btn btn-sm btn-outline-primary" t-on-click="() => this.chooseTarget(target)">Select</button>
+                    </div>
+                </div>
+            </div>
+            <div t-elif="state.busy" class="text-muted"><i class="fa fa-spinner fa-spin"/> Loading...</div>
+            <t t-set-slot="footer">
+                <button class="btn btn-primary" t-att-disabled="state.busy or state.suggesting or !state.initialized" t-on-click="() => this.save(true)"><i class="fa fa-paper-plane"/> Send</button>
+                <button class="btn btn-secondary" t-att-disabled="state.busy or state.suggesting or !state.initialized" t-on-click="() => this.save(false)">Save draft</button>
+                <button class="btn btn-outline-secondary" t-on-click="props.close" t-att-disabled="state.busy">Close</button>
+            </t>
+        </Dialog>
+    </t>
+    <t t-name="steg_mail_send.Outbox">
+        <Dialog title="'Drafts and outbox'" size="'lg'">
+            <div t-if="state.error" class="alert alert-warning" t-esc="state.error"/>
+            <button class="btn btn-sm btn-outline-secondary mb-2" t-on-click="reload" t-att-disabled="state.busy"><i class="fa fa-refresh"/> Refresh</button>
+            <div t-if="!state.rows.length and !state.busy" class="text-muted">No drafts or outgoing email.</div>
+            <div t-foreach="state.rows" t-as="row" t-key="row.id" class="border-bottom py-2">
+                <div class="d-flex align-items-center gap-2">
+                    <span class="fw-semibold flex-grow-1" t-esc="row.subject"/>
+                    <span class="badge text-bg-light" t-esc="label(row.state)"/>
+                    <button t-if="row.state === 'draft'" class="btn btn-sm btn-outline-primary" t-on-click="() => this.edit(row.id)">Edit</button>
+                    <button t-if="row.state === 'draft' or row.state === 'queued'" class="btn btn-sm btn-outline-secondary" t-on-click="() => this.cancel(row.id)">Cancel</button>
+                    <button t-if="row.message_id" class="btn btn-sm btn-outline-primary" t-on-click="() => this.openMessage(row.message_id)">Open</button>
+                </div>
+                <div class="small text-muted" t-esc="row.account"/>
+                <div t-if="row.diagnostic" class="small text-warning" t-esc="row.diagnostic"/>
+                <div t-if="row.history" class="small text-warning" t-esc="row.history"/>
+            </div>
+            <t t-set-slot="footer"><button class="btn btn-secondary" t-on-click="props.close">Close</button></t>
+        </Dialog>
+    </t>
+    <t t-name="steg_mail_send.Client" t-inherit="steg_mail.MailClient" t-inherit-mode="extension">
+        <xpath expr="//div[hasclass('steg-mail-nav')]" position="before">
+            <div t-if="sendAccounts.length" class="d-grid gap-2 p-2">
+                <button class="btn btn-primary" t-on-click="() => this.openComposer()"><i class="fa fa-pencil"/> New email</button>
+                <button class="btn btn-outline-secondary" t-on-click="openOutbox"><i class="fa fa-pencil-square-o"/> Drafts and outbox</button>
+            </div>
+        </xpath>
+        <xpath expr="//div[hasclass('steg-mail-readonly')]" position="replace">
+            <div t-if="!sendAccounts.length" class="steg-mail-readonly"><i class="fa fa-lock"/> SMTP unavailable</div>
+        </xpath>
+        <xpath expr="//span[hasclass('steg-mail-toolbar-spacer')]" position="before">
+            <t t-if="state.detail?.can_send">
+                <button class="steg-mail-icon-button" title="Reply" t-on-click="() => this.openComposer('reply')"><i class="fa fa-reply"/></button>
+                <button class="steg-mail-icon-button" title="Reply all" t-on-click="() => this.openComposer('reply_all')"><i class="fa fa-reply-all"/></button>
+                <button class="steg-mail-icon-button" title="Forward" t-on-click="() => this.openComposer('forward')"><i class="fa fa-share"/></button>
+            </t>
+        </xpath>
+        <xpath expr="//div[hasclass('steg-mail-folder-chips')]" position="before">
+            <div t-if="state.detail.origin === 'client'" class="small text-muted mb-2">Sent from mail client</div>
+            <div t-if="state.detail.origin === 'chatter'" class="small text-muted mb-2">Sent from Odoo chatter · local history copy</div>
+            <div t-if="state.detail.can_write_imap and state.detail.locations.length" class="border rounded p-2 mb-2">
+                <select t-if="state.detail.locations.length > 1" class="form-select form-select-sm mb-2" t-on-change="selectImapLocation">
+                    <option value="0">Select remote location</option>
+                    <option t-foreach="state.detail.locations" t-as="l" t-key="l.id" t-att-value="l.id" t-att-selected="imapEdit.locationId === l.id" t-esc="l.name"/>
+                </select>
+                <div t-if="currentRemoteLocation" class="d-flex flex-wrap gap-2 align-items-center">
+                    <button class="btn btn-sm btn-outline-secondary" t-att-disabled="imapEdit.busy" t-on-click="() => this.changeImap('Seen', !currentRemoteLocation.seen)">
+                        <t t-if="currentRemoteLocation.seen">Mark unread</t><t t-else="">Mark read</t>
+                    </button>
+                    <button class="btn btn-sm btn-outline-secondary" t-att-disabled="imapEdit.busy" t-on-click="() => this.changeImap('Flagged', !currentRemoteLocation.flagged)">
+                        <i t-att-class="currentRemoteLocation.flagged ? 'fa fa-star' : 'fa fa-star-o'"/> Star
+                    </button>
+                    <select class="form-select form-select-sm w-auto" t-on-change="selectDestination">
+                        <option value="0">Move to...</option>
+                        <option t-foreach="moveFolders" t-as="f" t-key="f.id" t-att-value="f.id" t-att-selected="imapEdit.destinationId === f.id" t-esc="f.name"/>
+                    </select>
+                    <button class="btn btn-sm btn-outline-primary" t-att-disabled="!imapEdit.destinationId or imapEdit.busy" t-on-click="confirmMove">Move</button>
+                </div>
+                <div t-if="imapEdit.error" class="small text-warning mt-1" t-esc="imapEdit.error"/>
+            </div>
+        </xpath>
+    </t>
+</templates>
