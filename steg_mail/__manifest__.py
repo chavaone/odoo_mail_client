@@ -1,7 +1,7 @@
 {
     "name": "STEG Mail",
-    "summary": "Read-only IMAP mailbox index and secure message consultation",
-    "version": "18.0.0.1.0",
+    "summary": "Read-only IMAP mail client with conversations, search and attachments",
+    "version": "18.0.0.2.0",
     "category": "Productivity",
     "author": "STEG",
     "license": "AGPL-3",
@@ -10,6 +10,13 @@
         "security/security.xml", "security/ir.model.access.csv",
         "views/mail_views.xml", "data/cron.xml",
     ],
+    "assets": {
+        "web.assets_backend": [
+            "steg_mail/static/src/mail_client.js",
+            "steg_mail/static/src/mail_client.xml",
+            "steg_mail/static/src/mail_client.scss",
+        ],
+    },
     "application": True,
     "installable": True,
 }

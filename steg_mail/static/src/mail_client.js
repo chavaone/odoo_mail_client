@@ -1,0 +1,285 @@
+/** @odoo-module **/
+
+import { Component, markup, onWillStart, onWillUnmount, useState } from "@odoo/owl";
+import { registry } from "@web/core/registry";
+import { useService } from "@web/core/utils/hooks";
+import { _t } from "@web/core/l10n/translation";
+
+const MODEL = "steg.mail.message";
+
+export class StegMailClient extends Component {
+    static template = "steg_mail.MailClient";
+
+    setup() {
+        this.orm = useService("orm");
+        this.action = useService("action");
+        this.notification = useService("notification");
+        this.state = useState({
+            accounts: [], canConfigure: false, inboxUnread: 0,
+            mode: "inbox", accountId: false, folderId: false, collapsed: {},
+            input: "", query: "", grouped: true, offset: 0, pageSize: 30,
+            rows: [], more: false, remote: false, limited: false, matched: 0,
+            listBusy: false, detailBusy: false, selectedId: false, detail: null,
+            listError: "", detailError: "", mobile: "list",
+        });
+        this.listVersion = 0;
+        this.detailVersion = 0;
+        onWillStart(() => this.refresh());
+        onWillUnmount(() => {
+            this.listVersion++;
+            this.detailVersion++;
+        });
+    }
+
+    _error(error) {
+        return error?.data?.message || error?.message || _t("Unexpected error. Please try again.");
+    }
+
+    async refresh() {
+        try {
+            const info = await this.orm.call(MODEL, "mailbox_state", []);
+            this.state.accounts = info.accounts;
+            this.state.canConfigure = info.can_configure;
+            this.state.inboxUnread = info.inbox_unread;
+            if (this.state.accountId && !info.accounts.some(a => a.id === this.state.accountId)) {
+                this.state.mode = "inbox";
+                this.state.accountId = false;
+                this.state.folderId = false;
+                this.state.offset = 0;
+                this.clearDetail();
+            }
+            if (this.state.folderId && !info.accounts.some(a => a.folders.some(f => f.id === this.state.folderId))) {
+                this.state.mode = "inbox";
+                this.state.folderId = false;
+                this.state.accountId = false;
+                this.state.offset = 0;
+                this.clearDetail();
+            }
+        } catch (error) {
+            this.state.listError = this._error(error);
+            this.state.accounts = [];
+            this.state.rows = [];
+            this.clearDetail();
+            return;
+        }
+        // Reload the local index; no IMAP write or account synchronization is implicit.
+        await this.loadList(this.state.remote);
+    }
+
+    clearDetail() {
+        this.detailVersion++;
+        this.state.selectedId = false;
+        this.state.detail = null;
+        this.state.detailError = "";
+        this.state.detailBusy = false;
+    }
+
+    async choose(mode, accountId = false, folderId = false) {
+        this.state.mode = mode;
+        this.state.accountId = accountId;
+        this.state.folderId = folderId;
+        this.state.offset = 0;
+        this.state.input = "";
+        this.state.query = "";
+        this.state.remote = false;
+        this.state.mobile = "list";
+        this.clearDetail();
+        await this.loadList();
+    }
+
+    toggleAccount(id) {
+        this.state.collapsed[id] = !this.state.collapsed[id];
+    }
+
+    async loadList(remote = false) {
+        const version = ++this.listVersion;
+        this.state.listBusy = true;
+        this.state.listError = "";
+        try {
+            const result = remote
+                ? await this.orm.call(MODEL, "mailbox_search_remote", [this.state.folderId, this.state.query])
+                : await this.orm.call(MODEL, "mailbox_list", [
+                    this.state.mode, this.state.accountId, this.state.folderId,
+                    this.state.query, this.state.offset, this.state.grouped,
+                ]);
+            if (version !== this.listVersion) {
+                return;
+            }
+            this.state.rows = result.rows;
+            this.state.more = result.more;
+            this.state.pageSize = result.page_size;
+            this.state.remote = remote;
+            this.state.limited = result.limited || false;
+            this.state.matched = result.matched || 0;
+        } catch (error) {
+            if (version === this.listVersion) {
+                this.state.rows = [];
+                this.state.more = false;
+                this.state.listError = this._error(error);
+            }
+        } finally {
+            if (version === this.listVersion) {
+                this.state.listBusy = false;
+            }
+        }
+    }
+
+    async searchLocal() {
+        this.state.query = this.state.input.trim().slice(0, 200);
+        this.state.offset = 0;
+        this.state.remote = false;
+        this.clearDetail();
+        await this.loadList();
+    }
+
+    async searchRemote() {
+        if (!this.state.folderId || this.state.input.trim().length < 2) {
+            return;
+        }
+        this.state.query = this.state.input.trim().slice(0, 200);
+        this.state.offset = 0;
+        this.state.remote = true;
+        this.clearDetail();
+        await this.loadList(true);
+    }
+
+    async clearSearch() {
+        this.state.input = "";
+        await this.searchLocal();
+    }
+
+    async toggleThreads() {
+        this.state.grouped = !this.state.grouped;
+        this.state.remote = false;
+        this.state.offset = 0;
+        this.clearDetail();
+        await this.loadList();
+    }
+
+    async changePage(direction) {
+        if (this.state.listBusy || this.state.remote || (direction > 0 && !this.state.more)) {
+            return;
+        }
+        this.state.offset = Math.max(0, this.state.offset + direction * this.state.pageSize);
+        this.clearDetail();
+        await this.loadList();
+    }
+
+    async openMessage(id, force = false) {
+        const version = ++this.detailVersion;
+        this.state.selectedId = id;
+        this.state.detail = null;
+        this.state.detailError = "";
+        this.state.detailBusy = true;
+        this.state.mobile = "detail";
+        try {
+            const result = await this.orm.call(MODEL, "mailbox_message", [id, force]);
+            if (version !== this.detailVersion) {
+                return;
+            }
+            this.state.detail = result;
+            this.state.selectedId = result.id;
+            // Exact-content reconciliation may have merged this location into an old record.
+            if (result.id !== id && !this.state.remote) {
+                await this.loadList();
+            }
+        } catch (error) {
+            if (version === this.detailVersion) {
+                this.state.detailError = this._error(error);
+            }
+        } finally {
+            if (version === this.detailVersion) {
+                this.state.detailBusy = false;
+            }
+        }
+    }
+
+    showFolders() {
+        this.state.mobile = "folders";
+    }
+
+    showList() {
+        this.state.mobile = "list";
+    }
+
+    openConfig() {
+        return this.action.doAction("steg_mail.action_mail_accounts");
+    }
+
+    openNativeMessage() {
+        if (this.state.detail) {
+            return this.action.doAction({
+                type: "ir.actions.act_window",
+                res_model: MODEL,
+                res_id: this.state.detail.id,
+                views: [[false, "form"]],
+                target: "current",
+            });
+        }
+    }
+
+    get pageNumber() {
+        return Math.floor(this.state.offset / this.state.pageSize) + 1;
+    }
+
+    get currentTitle() {
+        if (this.state.folderId) {
+            for (const account of this.state.accounts) {
+                const folder = account.folders.find(f => f.id === this.state.folderId);
+                if (folder) {
+                    return folder.name;
+                }
+            }
+        }
+        if (this.state.accountId) {
+            const account = this.state.accounts.find(a => a.id === this.state.accountId);
+            if (account) {
+                return account.name;
+            }
+        }
+        const titles = {
+            inbox: _t("Inbox"), all: _t("All messages"), sent: _t("Sent"),
+            unread: _t("Unread"), flagged: _t("Starred"),
+        };
+        return titles[this.state.mode] || _t("Mail");
+    }
+
+    get safeBody() {
+        // The server constructs HTML using a strict allowlist with zero attributes;
+        // it does not return the original HTML. Plain text is always escaped.
+        return markup(this.state.detail?.body_html || "");
+    }
+
+    initials(value) {
+        // Purely decorative initials, no assumption about contact identity.
+        const words = (value || "?").split(/[\s<@.]+/).filter(Boolean);
+        return (words.slice(0, 2).map(w => w[0]).join("") || "?").toUpperCase();
+    }
+
+    formatDate(value) {
+        if (!value) {
+            return "";
+        }
+        const date = new Date(value.replace(" ", "T") + "Z");
+        if (Number.isNaN(date.getTime())) {
+            return value;
+        }
+        return new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(date);
+    }
+
+    formatSize(bytes) {
+        if (bytes < 1024) {
+            return `${bytes} B`;
+        }
+        if (bytes < 1024 * 1024) {
+            return `${(bytes / 1024).toFixed(1)} KB`;
+        }
+        return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+    }
+
+    attachmentUrl(id) {
+        return "/steg_mail/attachment/" + Number(id);
+    }
+}
+
+registry.category("actions").add("steg_mail.mail_client", StegMailClient);

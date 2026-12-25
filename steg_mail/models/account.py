@@ -32,7 +32,7 @@ class MailAccount(models.Model):
     headers_per_folder = fields.Integer(default=100, required=True, groups=ADMIN)
     folders_per_sync = fields.Integer(default=3, required=True, groups=ADMIN)
     cache_days = fields.Integer(default=30, required=True, groups=ADMIN, string="Preview cache (days)")
-    max_preview_mb = fields.Integer(default=5, required=True, groups=ADMIN, string="Maximum preview size (MB)")
+    max_preview_mb = fields.Integer(default=5, required=True, groups=ADMIN, string="Maximum message download (MB)")
     last_sync = fields.Datetime(readonly=True)
     next_sync = fields.Datetime(readonly=True, index=True, groups=ADMIN)
     sync_status = fields.Selection([("new", "Not synchronized"), ("ok", "OK"), ("partial", "Partial"), ("error", "Error")],
@@ -209,7 +209,7 @@ class MailAccount(models.Model):
             cutoff = fields.Datetime.now() - timedelta(days=account.cache_days)
             messages = self.env["steg.mail.message"].sudo().search([
                 ("account_id", "=", account.id), ("preview_cached_at", "<", cutoff)], limit=1000)
-            messages.write({"preview_text": False, "preview_cached_at": False})
+            messages.write({"preview_text": False, "preview_html": False, "preview_complete": False, "preview_cached_at": False})
         self.env["steg.mail.sync.log"].sudo().search([
             ("started", "<", fields.Datetime.now() - timedelta(days=90))], limit=1000).unlink()
 

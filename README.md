@@ -1,19 +1,31 @@
 # STEG Mail / Odoo Mail Client
 
-Aplicación de correo para Odoo 18 Community. **Primer desarrollo: v0.1 de pruebas (18.0.0.1.0)**.
+Aplicación de correo para Odoo 18 Community. **v0.2 de pruebas (18.0.0.2.0)**.
 Consulte [ROADMAP.md](ROADMAP.md) para el plan, incluida la integración con chatter.
+Licencia AGPL-3.0.
 
-## Qué hace la v0.1
+## Qué hace la v0.2
 
-* Cuentas IMAP con TLS verificado (TLS implícito o STARTTLS).
-* Autorización explícita de usuarios internos por cuenta, con rol reservado para futuras funciones.
-* Descubrimiento de carpetas; INBOX y Sent si el proveedor anuncia la carpeta especial; las demás se activan manualmente.
-* Indexación local de cabeceras, UID y UIDVALIDITY, estados de lectura y destacado, detección de desapariciones, búsquedas básicas.
-* Vista de mensajes de Odoo y carga manual de vista previa en texto plano, sin marcar leído remotamente.
-* Registro y caché configurable; contraseñas exclusivamente en el entorno del servidor.
-* No hay comandos de escritura IMAP ni SMTP; el cron de sincronización se instala inactivo.
+- Cliente OWL de tres paneles integrado en el backend de Odoo, con navegación adaptativa a pantallas estrechas.
+- Bandeja de entrada unificada, lista de cuentas y carpetas/subcarpetas, enviados, no leídos y destacados, indexación y paginación.
+- Agrupación por conversaciones según Message-ID, References e In-Reply-To dentro de cada buzón, nunca por coincidencia de asunto. Al actualizar, las cabeceras existentes se agrupan sin acceder al servidor.
+- Búsqueda local por cabeceras y texto previamente descargado; búsqueda IMAP TEXT por carpeta, incluso para mensajes anteriores al histórico inicial. Máximo 100 resultados remotos por operación (los más recientes por UID), que se indexan localmente.
+- Lectura de texto y HTML inerte. El HTML se reconstruye con una lista blanca de etiquetas y sin atributos; imágenes remotas, estilos, formularios, scripts y enlaces activos se omiten.
+- Indexación de metadatos de adjuntos y descarga bajo demanda, siempre autenticada y limitada por la pertenencia al buzón. No se crean adjuntos públicos ni se almacena el fichero binario.
+- Reconciliación de mensajes por huella SHA-256 del mensaje RFC completo al consultarlo. Las ubicaciones IMAP se conservan; las referencias antiguas siguen resolviendo al mensaje canónico. No fusiona por Message-ID ni entre cuentas.
+- Cuentas IMAP con TLS verificado (TLS implícito o STARTTLS), autorización explícita por cuenta, registro de sincronización, caché configurable.
+- Sigue siendo **estrictamente de solo lectura respecto a IMAP**: EXAMINE, UID SEARCH, UID FETCH BODY.PEEK. Sin SMTP ni acciones de escritura.
 
-## Instalación en una base desechable de pruebas
+## Actualización desde v0.1
+
+1. Actualizar el código del repositorio en la ruta incluida en `addons_path` y reiniciar el proceso Odoo.
+2. Actualizar **STEG Mail** desde Apps. Alternativamente, ejecutar Odoo con `-d <base_de_pruebas> -u steg_mail --stop-after-init` según vuestro despliegue. Hacer copia previa.
+3. La migración 18.0.0.2.0 crea las conversaciones a partir de las cabeceras ya indexadas. No se conecta a IMAP durante esta migración.
+4. Recargar el navegador para obtener los nuevos assets del backend.
+5. Entrar en Mail > Mailbox (el cliente nuevo). Se conserva Mail > Indexed messages para consultar las vistas nativas.
+6. Seleccionar una carpeta y usar el icono de nube para buscar en el servidor; el buscador normal trabaja sobre el índice local. El icono de refresco del cliente actualiza la vista local; la sincronización de cuentas se gestiona desde Configuración o su cron.
+
+## Instalación inicial en una base desechable de pruebas
 
 1. Clonar este repositorio en una ruta que forme parte de `addons_path`. El directorio del addon debe llamarse `steg_mail`.
 2. En un buzón de pruebas que no contenga comunicaciones reales, facilitar al contenedor Odoo variables de entorno (por Portainer, compose o equivalente):
@@ -24,26 +36,30 @@ Consulte [ROADMAP.md](ROADMAP.md) para el plan, incluida la integración con cha
 4. En Ajustes > Usuarios, asignar el grupo **Mailbox administrator** a la persona de configuración y **Mailbox user** a quienes consultarán correos. Incluso el administrador funcional necesita pertenencia explícita al buzón para consultar sus mensajes.
 5. En Mail > Configuration > Mail accounts, crear una cuenta. Introducir los parámetros IMAP del proveedor, el login y el **nombre** de variable `STEG_MAIL_SECRET_TEST` (no su valor).
 6. Añadir los usuarios autorizados. Pulsar Test IMAP y Discover folders. Revisar las carpetas seleccionadas, fecha inicial (90 días por defecto), frecuencia y límites.
-7. Activar Sync enabled y pulsar Synchronize now. Repetir si quedan lotes pendientes. En Mail > Messages quitar o cambiar los filtros si es necesario y abrir un mensaje; Load text preview descarga únicamente la vista previa.
+7. Activar Sync enabled y pulsar Synchronize now. Repetir si quedan lotes pendientes. Entrar en Mail > Mailbox y abrir un mensaje.
 8. Una vez comprobado, opcionalmente activar la acción planificada `STEG Mail: synchronize read-only mailboxes` (desactivada al instalar). Cada ejecución toma una cuenta; la frecuencia individual y el límite de carpetas pueden prolongar el intervalo real.
 
 ### Seguridad en Odoo Test
 
-La variable `STEG_MAIL_ALLOWED_DB` es un permiso externo a la base: sin coincidencia exacta no habrá conexión IMAP (incluyendo pruebas y vistas previas). En un clon de producción no habilitarla ni copiar secretos. **Esto no borra el contenido ya indexado de un clon**: si se clona una base con correos y caché, revisar/sanitizar el clon y sus permisos antes de dar acceso a otras personas.
+La variable `STEG_MAIL_ALLOWED_DB` es un permiso externo a la base: sin coincidencia exacta no habrá conexión IMAP (incluyendo pruebas, vistas previas, búsqueda remota y descargas). En un clon de producción no habilitarla ni copiar secretos. **Esto no borra el contenido ya indexado de un clon**: si se clona una base con correos y caché, revisar/sanitizar el clon y sus permisos antes de dar acceso a otras personas.
 Las cuentas archivadas no sincronizan. Las cabeceras históricas se conservan aunque el mensaje desaparezca; no hay borrado automático de esas cabeceras. Las vistas previas caducan según el parámetro de la cuenta; los logs caducan a los 90 días. Los superusuarios técnicos siguen siendo privilegiados.
+La autorización del cliente se restringe a la pertenencia explícita, incluso para el administrador de cuentas.
 
-## Limitaciones intencionadas
+## Límites deliberados de v0.2
 
-- Sin interfaz OWL, sin gestión SMTP o adjuntos, sin cambios de carpetas/flags desde Odoo, sin chatter ni integración de afiliación en esta versión.
-- El índice se actualiza por lotes de cabeceras y flags, pero el inventario UID de cada carpeta se consulta completo. No es tiempo real. Conviene empezar por pocas carpetas y un histórico reducido.
-- Se evita duplicar una misma ubicación (carpeta, UIDVALIDITY, UID). Si se mueve un correo a otra carpeta, se conserva la ubicación anterior como no disponible y se indexa una nueva entrada; no se fusiona por Message-ID sin verificar su identidad. Esto se resolverá antes de vincular al chatter.
-- La vista previa se descarga en tamaño limitado (5 MB por defecto), representa texto plano máximo de 120.000 caracteres, omite adjuntos, no carga imágenes remotas y no muestra HTML activo. La búsqueda local por contenido solo incluye vistas previas descargadas.
-- Roles editor/gestor no habilitan cambios remotos en v0.1. Las operaciones de gestión se incorporarán en v0.4.
+- No incorpora todavía afiliación, chatter, SMTP, borradores, notas ni modificaciones IMAP. Estos son los siguientes hitos.
+- El inventario UID de cada carpeta se consulta completo y las cabeceras/flags se actualizan por lotes. No es tiempo real. La bandeja unificada solo incluye carpetas identificadas como INBOX; Enviados solo las anunciadas por el servidor con el atributo especial Sent. Las demás siguen navegables individualmente.
+- Leer en Odoo no cambia la bandera IMAP ni marca el mensaje como leído. Los estados de lectura reflejan la última sincronización realizada.
+- La búsqueda remota se limita a una carpeta concreta y a 100 resultados. Algunos proveedores no admiten CHARSET UTF-8 en SEARCH.
+- La vista previa y la descarga de adjuntos requieren descargar temporalmente el mensaje íntegro y comprobar su tamaño. Se aplica el límite configurable de la cuenta (5 MB por defecto, máximo 20 MB). Mensajes más grandes no se descargan; la consulta parcial de adjuntos por MIME se deja para una optimización posterior. No hay previsualización activa de PDF/HTML ni apertura de enlaces de correo.
+- Los metadatos de adjuntos se indexan al abrir el mensaje, no durante la sincronización inicial.
+- La deduplicación entre ubicaciones es diferida hasta verificar el contenido completo. Si se mueve una comunicación no consultada, puede aparecer como otra entrada hasta verificar ambas copias. Las diferencias de bytes impiden fusionarlas por seguridad.
+- El refresco de la interfaz consulta el índice local, no ejecuta la sincronización de todas las cuentas.
 - No se ha instalado en un Odoo real ni conectado a un proveedor real desde el entorno de desarrollo.
 
 ## Validación
 
-Pruebas del transporte (solo biblioteca estándar Python):
+Pruebas del transporte y MIME (solo biblioteca estándar Python):
 ```bash
 python3 -m unittest discover -s tests -v
 ```
@@ -52,4 +68,4 @@ Pruebas ORM/ACL preparadas para Odoo (requieren instalación real y base de dato
 ```bash
 odoo -d odoo_test_mail --addons-path=/path/odoo/addons,/path/this/repository -i steg_mail --test-enable --test-tags /steg_mail --stop-after-init
 ```
-Adaptar el comando y las rutas a la instalación. Ejecutar sin los secretos habilitados. Comprobar los casos de acceso, revocación, UID/UIDVALIDITY, copia de base de datos y sincronización con un buzón dedicado antes de producción.
+Adaptar el comando y las rutas a la instalación. Ejecutar sin los secretos habilitados. Comprobar especialmente el arranque de assets OWL, actualización desde v0.1, acceso por buzón, adjuntos, agrupación, búsqueda remota y sincronización con un buzón dedicado antes de producción.

@@ -1,0 +1,258 @@
+# STEG Mail frontend strings.
+msgid ""
+msgstr ""
+"Language: es\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+#. module: steg_mail
+#: code:addons/steg_mail/static/src/mail_client.xml:0
+#: code:addons/steg_mail/static/src/mail_client.js:0
+msgid "Correo"
+msgstr "Correo"
+
+#. module: steg_mail
+#: code:addons/steg_mail/static/src/mail_client.xml:0
+#: code:addons/steg_mail/static/src/mail_client.js:0
+msgid "Mail configuration"
+msgstr "Configuración del correo"
+
+#. module: steg_mail
+#: code:addons/steg_mail/static/src/mail_client.xml:0
+#: code:addons/steg_mail/static/src/mail_client.js:0
+msgid "Inbox"
+msgstr "Entrada"
+
+#. module: steg_mail
+#: code:addons/steg_mail/static/src/mail_client.xml:0
+#: code:addons/steg_mail/static/src/mail_client.js:0
+msgid "All messages"
+msgstr "Todos los mensajes"
+
+#. module: steg_mail
+#: code:addons/steg_mail/static/src/mail_client.xml:0
+#: code:addons/steg_mail/static/src/mail_client.js:0
+msgid "Sent"
+msgstr "Enviados"
+
+#. module: steg_mail
+#: code:addons/steg_mail/static/src/mail_client.xml:0
+#: code:addons/steg_mail/static/src/mail_client.js:0
+msgid "Unread"
+msgstr "Sin leer"
+
+#. module: steg_mail
+#: code:addons/steg_mail/static/src/mail_client.xml:0
+#: code:addons/steg_mail/static/src/mail_client.js:0
+msgid "Starred"
+msgstr "Destacados"
+
+#. module: steg_mail
+#: code:addons/steg_mail/static/src/mail_client.xml:0
+#: code:addons/steg_mail/static/src/mail_client.js:0
+msgid "Mailboxes"
+msgstr "Buzones"
+
+#. module: steg_mail
+#: code:addons/steg_mail/static/src/mail_client.xml:0
+#: code:addons/steg_mail/static/src/mail_client.js:0
+msgid "No authorized mailboxes."
+msgstr "No tienes buzones autorizados."
+
+#. module: steg_mail
+#: code:addons/steg_mail/static/src/mail_client.xml:0
+#: code:addons/steg_mail/static/src/mail_client.js:0
+msgid "Configure accounts"
+msgstr "Configurar cuentas"
+
+#. module: steg_mail
+#: code:addons/steg_mail/static/src/mail_client.xml:0
+#: code:addons/steg_mail/static/src/mail_client.js:0
+msgid "Show or hide folders"
+msgstr "Mostrar u ocultar carpetas"
+
+#. module: steg_mail
+#: code:addons/steg_mail/static/src/mail_client.xml:0
+#: code:addons/steg_mail/static/src/mail_client.js:0
+msgid "Read-only mode"
+msgstr "Modo de solo lectura"
+
+#. module: steg_mail
+#: code:addons/steg_mail/static/src/mail_client.xml:0
+#: code:addons/steg_mail/static/src/mail_client.js:0
+msgid "Refresh local index"
+msgstr "Actualizar el índice local"
+
+#. module: steg_mail
+#: code:addons/steg_mail/static/src/mail_client.xml:0
+#: code:addons/steg_mail/static/src/mail_client.js:0
+msgid "Search mail..."
+msgstr "Buscar correo..."
+
+#. module: steg_mail
+#: code:addons/steg_mail/static/src/mail_client.xml:0
+#: code:addons/steg_mail/static/src/mail_client.js:0
+msgid "Search mail"
+msgstr "Buscar correo"
+
+#. module: steg_mail
+#: code:addons/steg_mail/static/src/mail_client.xml:0
+#: code:addons/steg_mail/static/src/mail_client.js:0
+msgid "Search local index"
+msgstr "Buscar en el índice local"
+
+#. module: steg_mail
+#: code:addons/steg_mail/static/src/mail_client.xml:0
+#: code:addons/steg_mail/static/src/mail_client.js:0
+msgid "Clear search"
+msgstr "Limpiar búsqueda"
+
+#. module: steg_mail
+#: code:addons/steg_mail/static/src/mail_client.xml:0
+#: code:addons/steg_mail/static/src/mail_client.js:0
+msgid "Search the selected folder on the mail server"
+msgstr "Buscar en la carpeta seleccionada del servidor"
+
+#. module: steg_mail
+#: code:addons/steg_mail/static/src/mail_client.xml:0
+#: code:addons/steg_mail/static/src/mail_client.js:0
+msgid "Search mail server"
+msgstr "Buscar en el servidor de correo"
+
+#. module: steg_mail
+#: code:addons/steg_mail/static/src/mail_client.xml:0
+#: code:addons/steg_mail/static/src/mail_client.js:0
+msgid "Conversations"
+msgstr "Conversaciones"
+
+#. module: steg_mail
+#: code:addons/steg_mail/static/src/mail_client.xml:0
+#: code:addons/steg_mail/static/src/mail_client.js:0
+msgid "Messages"
+msgstr "Mensajes"
+
+#. module: steg_mail
+#: code:addons/steg_mail/static/src/mail_client.xml:0
+#: code:addons/steg_mail/static/src/mail_client.js:0
+msgid "Previous page"
+msgstr "Página anterior"
+
+#. module: steg_mail
+#: code:addons/steg_mail/static/src/mail_client.xml:0
+#: code:addons/steg_mail/static/src/mail_client.js:0
+msgid "Next page"
+msgstr "Página siguiente"
+
+#. module: steg_mail
+#: code:addons/steg_mail/static/src/mail_client.xml:0
+#: code:addons/steg_mail/static/src/mail_client.js:0
+msgid "Server results:"
+msgstr "Resultados del servidor:"
+
+#. module: steg_mail
+#: code:addons/steg_mail/static/src/mail_client.xml:0
+#: code:addons/steg_mail/static/src/mail_client.js:0
+msgid "— latest 100 shown"
+msgstr "— se muestran los últimos 100"
+
+#. module: steg_mail
+#: code:addons/steg_mail/static/src/mail_client.xml:0
+#: code:addons/steg_mail/static/src/mail_client.js:0
+msgid "Loading messages..."
+msgstr "Cargando mensajes..."
+
+#. module: steg_mail
+#: code:addons/steg_mail/static/src/mail_client.xml:0
+#: code:addons/steg_mail/static/src/mail_client.js:0
+msgid "No messages found."
+msgstr "No se encontraron mensajes."
+
+#. module: steg_mail
+#: code:addons/steg_mail/static/src/mail_client.xml:0
+#: code:addons/steg_mail/static/src/mail_client.js:0
+msgid "Attachments"
+msgstr "Adjuntos"
+
+#. module: steg_mail
+#: code:addons/steg_mail/static/src/mail_client.xml:0
+#: code:addons/steg_mail/static/src/mail_client.js:0
+msgid "Back to messages"
+msgstr "Volver a los mensajes"
+
+#. module: steg_mail
+#: code:addons/steg_mail/static/src/mail_client.xml:0
+#: code:addons/steg_mail/static/src/mail_client.js:0
+msgid "Reload message"
+msgstr "Recargar mensaje"
+
+#. module: steg_mail
+#: code:addons/steg_mail/static/src/mail_client.xml:0
+#: code:addons/steg_mail/static/src/mail_client.js:0
+msgid "Open record"
+msgstr "Abrir registro"
+
+#. module: steg_mail
+#: code:addons/steg_mail/static/src/mail_client.xml:0
+#: code:addons/steg_mail/static/src/mail_client.js:0
+msgid "Loading message..."
+msgstr "Cargando mensaje..."
+
+#. module: steg_mail
+#: code:addons/steg_mail/static/src/mail_client.xml:0
+#: code:addons/steg_mail/static/src/mail_client.js:0
+msgid "Select a message"
+msgstr "Selecciona un mensaje"
+
+#. module: steg_mail
+#: code:addons/steg_mail/static/src/mail_client.xml:0
+#: code:addons/steg_mail/static/src/mail_client.js:0
+msgid "To:"
+msgstr "Para:"
+
+#. module: steg_mail
+#: code:addons/steg_mail/static/src/mail_client.xml:0
+#: code:addons/steg_mail/static/src/mail_client.js:0
+msgid "Cc:"
+msgstr "CC:"
+
+#. module: steg_mail
+#: code:addons/steg_mail/static/src/mail_client.xml:0
+#: code:addons/steg_mail/static/src/mail_client.js:0
+msgid "Reply-To:"
+msgstr "Responder a:"
+
+#. module: steg_mail
+#: code:addons/steg_mail/static/src/mail_client.xml:0
+#: code:addons/steg_mail/static/src/mail_client.js:0
+msgid "No remote location"
+msgstr "Sin ubicación remota"
+
+#. module: steg_mail
+#: code:addons/steg_mail/static/src/mail_client.xml:0
+#: code:addons/steg_mail/static/src/mail_client.js:0
+msgid "Message content is not cached."
+msgstr "El contenido del mensaje no está en la caché."
+
+#. module: steg_mail
+#: code:addons/steg_mail/static/src/mail_client.xml:0
+#: code:addons/steg_mail/static/src/mail_client.js:0
+msgid "Conversation"
+msgstr "Conversación"
+
+#. module: steg_mail
+#: code:addons/steg_mail/static/src/mail_client.xml:0
+#: code:addons/steg_mail/static/src/mail_client.js:0
+msgid "Latest 100 messages and the selected message."
+msgstr "Últimos 100 mensajes y el mensaje seleccionado."
+
+#. module: steg_mail
+#: code:addons/steg_mail/static/src/mail_client.xml:0
+#: code:addons/steg_mail/static/src/mail_client.js:0
+msgid "Mail"
+msgstr "Correo"
+
+#. module: steg_mail
+#: code:addons/steg_mail/static/src/mail_client.xml:0
+#: code:addons/steg_mail/static/src/mail_client.js:0
+msgid "Unexpected error. Please try again."
+msgstr "Error inesperado. Inténtalo otra vez."

@@ -1,0 +1,74 @@
+"""Integration scenarios to run inside Odoo 18, without external mail credentials."""
+from odoo.exceptions import AccessError
+from odoo.tests import TransactionCase, tagged
+
+
+@tagged("post_install", "-at_install")
+class TestMailClient(TransactionCase):
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        User = cls.env["res.users"].with_context(no_reset_password=True)
+        group = cls.env.ref("steg_mail.group_steg_mail_user")
+        admin_group = cls.env.ref("steg_mail.group_steg_mail_admin")
+        cls.reader = User.create({"name": "Client A", "login": "steg-v02-reader", "groups_id": [(6, 0, [group.id])]})
+        cls.admin = User.create({"name": "Mail admin V2", "login": "steg-v02-admin", "groups_id": [(6, 0, [admin_group.id])]})
+        account_values = {"email": "test@example.invalid", "imap_host": "mail.example.invalid",
+                          "imap_login": "test", "imap_secret_env": "STEG_MAIL_SECRET_TEST"}
+        Account = cls.env["steg.mail.account"].sudo()
+        cls.a = Account.create(dict(account_values, name="Test A", access_ids=[(0,0,{"user_id":cls.reader.id})]))
+        cls.b = Account.create(dict(account_values, name="Test B"))
+        Folder = cls.env["steg.mail.folder"].sudo()
+        cls.fa = Folder.create({"account_id":cls.a.id,"name":"INBOX","wire_key":"SU5CT1g=","is_inbox": True})
+        cls.fb = Folder.create({"account_id":cls.b.id,"name":"INBOX","wire_key":"SU5CT1g=","is_inbox": True})
+        cls.fc = Folder.create({"account_id":cls.a.id,"name":"Archive","wire_key":"QXJjaGl2ZQ=="})
+        Message = cls.env["steg.mail.message"].sudo()
+        # A reply arrives before its parent.
+        cls.reply = Message.create({"account_id":cls.a.id,"subject":"Re: Example","message_id_header":"<reply@test.invalid>",
+                                    "references_header":"<parent@test.invalid>"})
+        cls.parent = Message.create({"account_id":cls.a.id,"subject":"Example","message_id_header":"<parent@test.invalid>"})
+        cls.secret = Message.create({"account_id":cls.b.id,"subject":"Secret","message_id_header":"<parent@test.invalid>"})
+        Location = cls.env["steg.mail.message.location"].sudo()
+        for seq, msg, folder in [(1, cls.reply, cls.fa),(2, cls.parent, cls.fa),(3, cls.secret, cls.fb)]:
+            Location.create({"message_id":msg.id,"folder_id":folder.id,"uid":f"{seq:010d}","uidvalidity":"0000000001"})
+
+    def test_threads_are_account_scoped(self):
+        self.assertEqual(self.parent.thread_id, self.reply.thread_id)
+        self.assertNotEqual(self.parent.thread_id, self.secret.thread_id)
+
+    def test_visible_inbox_and_grouping(self):
+        rpc = self.env["steg.mail.message"].with_user(self.reader)
+        self.assertEqual([a["id"] for a in rpc.mailbox_state()["accounts"]], [self.a.id])
+        rows = rpc.mailbox_list(grouped=False)["rows"]
+        self.assertEqual({row["id"] for row in rows}, {self.parent.id, self.reply.id})
+        groups = rpc.mailbox_list(grouped=True)["rows"]
+        self.assertEqual(len(groups), 1)
+        self.assertEqual(groups[0]["thread_count"], 2)
+
+    def test_admin_without_membership_cannot_read_mail_or_search(self):
+        rpc = self.env["steg.mail.message"].with_user(self.admin)
+        self.assertFalse(rpc.mailbox_state()["accounts"])
+        with self.assertRaises(AccessError):
+            rpc.mailbox_message(self.secret.id)
+        with self.assertRaises(AccessError):
+            rpc.mailbox_search_remote(self.fb.id, "secret")
+
+    def test_attachment_and_payload_merge(self):
+        payload = {"sha256":"a"*64,"text":"example","html":"<p>example</p>",
+                   "attachments":[{"part_key":"1.2","name":"test.txt","mimetype":"text/plain",
+                                   "size_bytes":4,"inline":False,"data":b"test"}]}
+        canonical = self.parent.with_user(self.reader)._apply_payload(payload)
+        duplicate = self.env["steg.mail.message"].sudo().create({
+            "account_id":self.a.id,"subject":"Example","message_id_header":"<parent@test.invalid>"})
+        self.env["steg.mail.message.location"].sudo().create({
+            "message_id":duplicate.id,"folder_id":self.fc.id,"uid":"0000000004","uidvalidity":"0000000001",
+        })
+        result = duplicate.with_user(self.reader)._apply_payload(payload)
+        self.assertEqual(result.id, canonical.id)
+        self.assertEqual(duplicate.merged_into_id.id, canonical.id)
+        self.assertEqual(len(result.location_ids), 2)
+        attachments = result.attachment_ids
+        self.assertEqual(len(attachments), 1)
+        self.assertEqual(attachments.name, "test.txt")
+        with self.assertRaises(AccessError):
+            attachments.with_user(self.admin).read(["name"])

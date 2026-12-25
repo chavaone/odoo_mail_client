@@ -7,3 +7,5 @@ access_folder_admin,steg.mail.folder admin,model_steg_mail_folder,group_steg_mai
 access_message_user,steg.mail.message user,model_steg_mail_message,group_steg_mail_user,1,0,0,0
 access_location_user,steg.mail.message.location user,model_steg_mail_message_location,group_steg_mail_user,1,0,0,0
 access_sync_log_admin,steg.mail.sync.log admin,model_steg_mail_sync_log,group_steg_mail_admin,1,0,0,0
+access_thread_user,steg.mail.thread user,model_steg_mail_thread,group_steg_mail_user,1,0,0,0
+access_attachment_user,steg.mail.attachment user,model_steg_mail_attachment,group_steg_mail_user,1,0,0,0

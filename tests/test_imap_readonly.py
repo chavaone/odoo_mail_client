@@ -110,6 +110,22 @@ class TransportTests(unittest.TestCase):
                 session.examine(m.wire_key(b"INBOX"))
         self.assertEqual(fake.calls[-1], ("LOGOUT",))
 
+    def test_remote_search_uses_literal_and_only_search(self):
+        conn = FakeIMAP()
+        session = m.ReadOnlyIMAP(conn)
+        self.assertEqual(session.search_text('afiliación "Lugo"'), {17, 4294967295})
+        self.assertEqual(conn.calls[-1], ("SEARCH", "CHARSET", "UTF-8", "TEXT"))
+        self.assertIsNone(conn.literal)
+        with self.assertRaises(m.MailError):
+            session.search_text("bad\r\nQUERY")
+
+    def test_raw_requires_complete_message_when_expected_size_known(self):
+        session = m.ReadOnlyIMAP(FakeIMAP())
+        raw = session.fetch_raw(17, 1000)
+        self.assertEqual(session.fetch_raw(17, 1000, len(raw)), raw)
+        with self.assertRaises(m.MailError):
+            session.fetch_raw(17, 1000, len(raw) + 1)
+
 
 if __name__ == "__main__":
     unittest.main()

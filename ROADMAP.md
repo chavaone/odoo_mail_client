@@ -1,16 +1,16 @@
 # STEG Mail — planificación para Odoo 18 Community
 
-## V0.1 (18.0.0.1.0): núcleo de consulta, versión de pruebas
+## V0.1 (18.0.0.1.0): núcleo de consulta, implementado
 - Cuentas IMAP con TLS; permisos por cuenta; descubrimiento y selección de carpetas.
 - Índice local de cabeceras, UID/UIDVALIDITY, lectura de texto mediante PEEK, caché temporal, registro de sincronización.
 - Menú y vistas nativas; sincronización remota estrictamente de solo lectura.
 - Modelo de mensaje separado de sus ubicaciones IMAP y cabeceras de relación para futura vinculación con chatter.
 - Protección de clones de producción. Pruebas sin correo real.
 
-## V0.2: interfaz e identidad estable
+## V0.2 (18.0.0.2.0): interfaz e identidad estable, implementado para pruebas
 - Cliente OWL de tres paneles integrado en web_responsive; carpetas, bandeja unificada, filtros, conversaciones.
 - HTML sanitizado, imágenes remotas bloqueadas, adjuntos autorizados y descarga bajo demanda.
-- Búsqueda remota IMAP y búsqueda local; conciliación de movimientos/copias mediante identidad verificable.
+- Búsqueda remota IMAP por carpeta (hasta 100 resultados) y búsqueda local; conciliación diferida de movimientos/copias mediante hash del contenido completo.
 - Identidad de conversación aislada por cuenta; no deduplicar exclusivamente por asunto/Message-ID.
 - Elegir política compartida/personal de lectura y borradores antes de desarrollar escritura.
 
@@ -40,4 +40,4 @@
 - Revisión de permisos de documentos, adjuntos, búzones y chatter, y del entorno de pruebas.
 - Documentación de despliegue, copia de seguridad, retención y desconexión.
 
-La v0.1 no implementa todavía OWL ni chatter, SMTP, adjuntos descargables ni sincronización de escritura. Se adelanta la integración de consulta con chatter a v0.3 para asegurar su diseño antes de enviar o modificar mensajes.
+La v0.2 incorpora el cliente OWL y los adjuntos de solo lectura. La integración con afiliación y chatter se mantiene en v0.3, antes de enviar o modificar mensajes. Queda pendiente instalar y validar las versiones dentro de Odoo 18 y con un proveedor IMAP real.

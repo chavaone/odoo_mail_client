@@ -39,18 +39,46 @@ class MailFolder(models.Model):
             raise AccessError(_("Folder metadata may only be changed by the synchronization engine."))
         return super().write(vals)
 
-    def _sync_folder(self, session, since, batch):
+    def _verify_generation(self, session, remote=None):
         self.ensure_one()
         Location = self.env["steg.mail.message.location"].sudo()
-        Message = self.env["steg.mail.message"].sudo()
         validity = uid_string(session.examine(self.wire_key))
-        remote = session.search()
         if self.uidvalidity != validity:
+            if remote is None:
+                remote = session.search()
             Location.search([("folder_id", "=", self.id), ("remote_present", "=", True)]).write({
                 "remote_present": False,
             })
             self.write({"uidvalidity": validity, "baseline_uid": uid_string(max(remote, default=0)),
                         "flag_cursor": "0000000000"})
+        return validity, remote
+
+    def _index_headers(self, session, validity, uids, known):
+        self.ensure_one()
+        Location = self.env["steg.mail.message.location"].sudo()
+        Message = self.env["steg.mail.message"].sudo()
+        new_data = session.headers(uids)
+        new_count = 0
+        for uid, (metadata, flags) in new_data.items():
+            existing = known.get(uid)
+            if existing:
+                existing.write(dict(flags, remote_present=True))
+                continue
+            vals = dict(metadata, account_id=self.account_id.id)
+            vals["size_bytes"] = min(vals["size_bytes"], 2147483647)
+            message = Message.create(vals)
+            location = Location.create(dict(flags, message_id=message.id, folder_id=self.id,
+                                uidvalidity=validity, uid=uid_string(uid), remote_present=True))
+            known[uid] = location
+            new_count += 1
+        return new_count, set(new_data)
+
+    def _sync_folder(self, session, since, batch):
+        self.ensure_one()
+        Location = self.env["steg.mail.message.location"].sudo()
+        validity, remote = self._verify_generation(session)
+        if remote is None:
+            remote = session.search()
         # Baseline date controls the initial backfill. Later arrivals are indexed
         # even if their INTERNALDATE predates the configured start date.
         eligible = (session.search(since) & remote) | {uid for uid in remote if uid > int(self.baseline_uid or 0)}
@@ -64,14 +92,7 @@ class MailFolder(models.Model):
         if returned:
             returned.write({"remote_present": True})
         missing = sorted(eligible - known.keys())
-        new_data = session.headers(missing[:batch])
-        for uid, (metadata, flags) in new_data.items():
-            vals = dict(metadata, account_id=self.account_id.id)
-            vals["size_bytes"] = min(vals["size_bytes"], 2147483647)
-            message = Message.create(vals)
-            location = Location.create(dict(flags, message_id=message.id, folder_id=self.id,
-                                uidvalidity=validity, uid=uid_string(uid), remote_present=True))
-            known[uid] = location
+        new_count, fetched = self._index_headers(session, validity, missing[:batch], known)
         # Refresh flags in a rotating batch, including previously indexed messages.
         candidates = sorted(uid for uid in known if uid in remote)
         cursor = int(self.flag_cursor or 0)
@@ -84,9 +105,9 @@ class MailFolder(models.Model):
             if changes:
                 loc.write(changes)
         self.write({"last_sync": fields.Datetime.now(), "last_error": False,
-                    "pending_count": len(set(missing) - new_data.keys()),
+                    "pending_count": len(set(missing) - fetched),
                     "flag_cursor": uid_string(chosen[-1] if chosen else 0)})
-        return len(new_data)
+        return new_count
 
 
 class MailMessage(models.Model):
@@ -122,39 +143,6 @@ class MailMessage(models.Model):
             rec.is_read = bool(live) and all(live.mapped("is_seen"))
             rec.is_flagged = any(live.mapped("is_flagged"))
 
-    def action_load_preview(self):
-        self.ensure_one()
-        self.check_access("read")
-        # No information about accounts without membership, including via crafted RPC.
-        protected = self.sudo()
-        account = protected.account_id
-        if not account.active:
-            raise UserError(_("The account is archived."))
-        max_bytes = account.max_preview_mb * 1024 * 1024
-        if protected.size_bytes > max_bytes:
-            raise UserError(_("The message is too large for the read-only preview."))
-        locations = protected.location_ids.filtered(lambda loc: loc.remote_present and not loc.is_deleted)
-        if not locations:
-            raise UserError(_("No remote location is available."))
-        if not account._lock():
-            raise UserError(_("This account is being synchronized. Try again later."))
-        try:
-            with account._connection() as session:
-                for location in locations:
-                    if uid_string(session.examine(location.folder_id.wire_key)) != location.uidvalidity:
-                        continue
-                    # UIDVALIDITY checked before reading, so no wrong message on a reset.
-                    try:
-                        preview = session.preview(int(location.uid), max_bytes)
-                    except transport.MailError:
-                        continue
-                    # Re-check ordinary-user permissions before writing the private cache.
-                    self.check_access("read")
-                    protected.write({"preview_text": preview, "preview_cached_at": fields.Datetime.now()})
-                    return {"type": "ir.actions.client", "tag": "reload"}
-        except transport.MailError as exc:
-            raise UserError(str(exc)) from None
-        raise UserError(_("The message could not be read. Synchronize the folder again."))
 
 
 class MailLocation(models.Model):

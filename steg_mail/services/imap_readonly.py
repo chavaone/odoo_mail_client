@@ -273,6 +273,10 @@ class ReadOnlyIMAP:
             data = _check(self.conn.uid("SEARCH", None, "SINCE", date))
         else:
             data = _check(self.conn.uid("SEARCH", None, "ALL"))
+        return self._search_uids(data)
+
+    @staticmethod
+    def _search_uids(data):
         try:
             values = {int(word) for chunk in data if chunk for word in chunk.split()}
         except (ValueError, TypeError):
@@ -280,6 +284,18 @@ class ReadOnlyIMAP:
         if any(not 0 < uid <= 4294967295 for uid in values):
             raise MailError("Invalid IMAP UID.")
         return values
+
+    def search_text(self, query):
+        if not isinstance(query, str) or not 2 <= len(query) <= 200 or any(ord(c) < 32 or ord(c) == 127 for c in query):
+            raise MailError("Search text must be 2–200 printable characters.")
+        # Literal (rather than interpolated command): quotes, Unicode and punctuation
+        # are data. imaplib handles the literal continuation handshake.
+        self.conn.literal = query.encode("utf-8")
+        try:
+            data = _check(self.conn.uid("SEARCH", "CHARSET", "UTF-8", "TEXT"))
+        finally:
+            self.conn.literal = None
+        return self._search_uids(data)
 
     def headers(self, uids):
         if not uids:
@@ -308,11 +324,16 @@ class ReadOnlyIMAP:
                     result[uid] = _flags(meta)
         return result
 
-    def preview(self, uid, max_bytes):
+    def fetch_raw(self, uid, max_bytes, expected_size=None):
         data = _check(self.conn.uid("FETCH", str(uid), f"(UID BODY.PEEK[]<0.{max_bytes+1}>)"))
         for meta, raw in fetch_literals(data):
             if _uid(meta) == uid and re.search(rb"BODY\[\](?:<0>)?\s+\{", meta, re.I):
                 if len(raw) > max_bytes:
                     raise MailError("Message exceeds the preview size limit.")
-                return text_preview(raw)
+                if expected_size is not None and len(raw) != expected_size:
+                    raise MailError("Incomplete or changed message: synchronize again.")
+                return raw
         raise MailError("Message is no longer available in this folder.")
+
+    def preview(self, uid, max_bytes):
+        return text_preview(self.fetch_raw(uid, max_bytes))
