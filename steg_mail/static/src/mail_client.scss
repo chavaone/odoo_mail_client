@@ -59,13 +59,15 @@
     .steg-mail-search-form input:focus { outline: none; }
     .steg-mail-search-form:focus-within { border-color: var(--steg-accent); }
     .steg-mail-remote-search { border: 1px solid var(--steg-border); height: 36px; width: 36px; }
-    .steg-mail-list-toolbar { margin-top: 9px; display: flex; justify-content: space-between; align-items: center; gap: 5px; }
+    .steg-mail-list-toolbar { margin-top: 9px; display: flex; flex-wrap:wrap; justify-content: space-between; align-items: center; gap: 5px; }
     .steg-mail-mode-toggle { border: 1px solid var(--steg-border); border-radius: 6px; background: transparent; color: var(--steg-muted); padding: 4px 8px; cursor: pointer; }
     .steg-mail-mode-toggle i { margin-right: 5px; }
     .steg-mail-pagination { display: flex; align-items: center; font-size: 11px; color: var(--steg-muted); }
     .steg-mail-search-info { color: var(--steg-muted); font-size: 11px; margin-top: 7px; }
     .steg-mail-list { overflow-y: auto; flex: 1; min-height: 0; }
-    .steg-mail-message-row { border: 0; border-bottom: 1px solid var(--steg-border); padding: 13px 10px; display: flex; text-align: left; width: 100%; gap: 10px; background: transparent; color: var(--steg-text); cursor: pointer; }
+    .steg-mail-select-row { display:flex; align-items:center; min-width:0; width:100%; }
+    .steg-mail-row-checkbox { margin: 0 0 0 10px; flex-shrink:0; }
+    .steg-mail-message-row { min-width:0; flex:1; border: 0; border-bottom: 1px solid var(--steg-border); padding: 13px 10px; display: flex; text-align: left; width: 100%; gap: 10px; background: transparent; color: var(--steg-text); cursor: pointer; }
     .steg-mail-message-row.unread { background: #faf8fc; }
     .steg-mail-message-row:hover, .steg-mail-message-row.selected { background: var(--steg-accent-soft); }
     .steg-mail-message-row.selected { box-shadow: inset 3px 0 var(--steg-accent); }

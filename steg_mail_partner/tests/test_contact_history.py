@@ -50,3 +50,9 @@ class TestContactHistory(TransactionCase):
         self.assertNotIn(self.ma.id, Message.with_user(self.reader).search(domain).ids)
         with self.assertRaises(AccessError):
             self.env["steg.mail.partner.link"].with_user(self.reader).search([])
+
+    def test_advanced_contact_history_and_autocomplete(self):
+        rpc = self.env["steg.mail.message"].with_user(self.reader)
+        rows = rpc.mailbox_list(grouped=False, advanced={"contact_id":self.partner.id})["rows"]
+        self.assertEqual([row["id"] for row in rows], [self.ma.id])
+        self.assertIn(self.partner.id, [r["id"] for r in rpc.mailbox_contact_search("ada@example.invalid")])

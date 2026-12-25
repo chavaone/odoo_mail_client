@@ -5,6 +5,8 @@ import { registry } from "@web/core/registry";
 import { useService } from "@web/core/utils/hooks";
 import { _t } from "@web/core/l10n/translation";
 
+import { AdvancedSearch } from "@steg_mail/advanced_search";
+
 const MODEL = "steg.mail.message";
 
 export class StegMailClient extends Component {
@@ -13,9 +15,11 @@ export class StegMailClient extends Component {
     setup() {
         this.orm = useService("orm");
         this.action = useService("action");
+        this.searchDialog = useService("dialog");
         this.notification = useService("notification");
         this.state = useState({
             accounts: [], canConfigure: false, inboxUnread: 0,
+            advanced: false, contactSearch: false, bulkMode: false, selectedRows: [],
             mode: "inbox", accountId: false, folderId: false, collapsed: {},
             input: "", query: "", grouped: true, offset: 0, pageSize: 30,
             rows: [], more: false, remote: false, limited: false, matched: 0,
@@ -50,6 +54,7 @@ export class StegMailClient extends Component {
             const info = await this.orm.call(MODEL, "mailbox_state", []);
             this.state.accounts = info.accounts;
             this.state.canConfigure = info.can_configure;
+            this.state.contactSearch = !!info.contact_search;
             this.state.inboxUnread = info.inbox_unread;
             if (this.state.accountId && !info.accounts.some(a => a.id === this.state.accountId)) {
                 this.state.mode = "inbox";
@@ -85,6 +90,7 @@ export class StegMailClient extends Component {
     }
 
     async choose(mode, accountId = false, folderId = false) {
+        this.state.advanced = false;
         this.state.mode = mode;
         this.state.accountId = accountId;
         this.state.folderId = folderId;
@@ -102,6 +108,7 @@ export class StegMailClient extends Component {
     }
 
     async loadList(remote = false) {
+        this.state.selectedRows = [];
         const version = ++this.listVersion;
         this.state.listBusy = true;
         this.state.listError = "";
@@ -110,7 +117,7 @@ export class StegMailClient extends Component {
                 ? await this.orm.call(MODEL, "mailbox_search_remote", [this.state.folderId, this.state.query])
                 : await this.orm.call(MODEL, "mailbox_list", [
                     this.state.mode, this.state.accountId, this.state.folderId,
-                    this.state.query, this.state.offset, this.state.grouped,
+                    this.state.query, this.state.offset, this.state.grouped, this.state.advanced || null,
                 ]);
             if (version !== this.listVersion) {
                 return;
@@ -134,7 +141,26 @@ export class StegMailClient extends Component {
         }
     }
 
+    openAdvanced() {
+        this.searchDialog.add(AdvancedSearch, {accounts:this.state.accounts, current:this.state.advanced || {
+            accounts:this.state.accountId ? [this.state.accountId] : [], folders:this.state.folderId ? [this.state.folderId] : [],
+            contact_id:false,
+        }, contactSearch:this.state.contactSearch, onApply: filters => this.applyAdvanced(filters)});
+    }
+
+    async applyAdvanced(filters) {
+        this.state.advanced = filters;
+        this.state.mode = "advanced"; this.state.accountId = false; this.state.folderId = false;
+        this.state.remote = false; this.state.offset = 0; this.state.input = ""; this.state.query = "";
+        this.clearDetail();
+        await this.loadList();
+    }
+
     async searchLocal() {
+        if (this.state.advanced) {
+            this.state.advanced = false;
+            this.state.mode = "all";
+        }
         this.state.query = this.state.input.trim().slice(0, 200);
         this.state.offset = 0;
         this.state.remote = false;
@@ -158,7 +184,30 @@ export class StegMailClient extends Component {
         await this.searchLocal();
     }
 
+    get bulkSelectableRows() {
+        return this.state.rows.filter(row => row.available && this.state.accounts.some(a => a.id === row.account_id && a.can_write_imap));
+    }
+    get canBulk() { return this.state.accounts.some(a => a.can_write_imap); }
+    async toggleSelection() {
+        if (this.state.bulkMode) {
+            this.state.bulkMode = false; this.state.selectedRows = [];
+            return;
+        }
+        this.state.bulkMode = true; this.state.grouped = false; this.state.remote = false;
+        this.state.offset = 0; this.clearDetail(); await this.loadList();
+    }
+    selectRow(id, checked) {
+        if (!this.bulkSelectableRows.some(row => row.id === id)) return;
+        this.state.selectedRows = checked ? [...new Set([...this.state.selectedRows,id])].slice(0,100)
+            : this.state.selectedRows.filter(x => x !== id);
+    }
+    selectPage() {
+        const ids = this.bulkSelectableRows.map(r => r.id).slice(0,100);
+        this.state.selectedRows = ids.length && ids.every(id => this.state.selectedRows.includes(id)) ? [] : ids;
+    }
+
     async toggleThreads() {
+        if (this.state.bulkMode) return;
         this.state.grouped = !this.state.grouped;
         this.state.remote = false;
         this.state.offset = 0;
@@ -233,6 +282,7 @@ export class StegMailClient extends Component {
     }
 
     get currentTitle() {
+        if (this.state.advanced) return _t("Advanced search");
         if (this.state.folderId) {
             for (const account of this.state.accounts) {
                 const folder = account.folders.find(f => f.id === this.state.folderId);

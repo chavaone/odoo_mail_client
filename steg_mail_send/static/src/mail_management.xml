@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+    <t t-name="steg_mail_send.FolderDialog">
+        <Dialog title="title" size="'md'">
+            <div class="fw-semibold mb-2" t-esc="props.account.name"/>
+            <label class="form-label">Operation</label>
+            <select class="form-select mb-2" t-on-change="changeOperation" t-att-disabled="state.busy or state.uncertain">
+                <option value="create">Create folder</option><option value="rename">Rename folder</option>
+            </select>
+            <label class="form-label"><t t-if="state.operation === 'create'">Parent folder</t><t t-else="">Folder to rename</t></label>
+            <select class="form-select mb-2" t-on-change="changeFolder" t-att-disabled="state.busy or state.uncertain">
+                <option value="0" t-att-selected="!state.folderId"><t t-if="state.operation === 'create'">Mailbox root</t><t t-else="">Select a folder</t></option>
+                <option t-foreach="sourceFolders" t-as="f" t-key="f.id" t-att-value="f.id" t-att-selected="state.folderId===f.id" t-esc="f.name"/>
+            </select>
+            <label class="form-label">New folder name (one level)</label>
+            <input class="form-control mb-2" t-model="state.name" maxlength="160" t-att-disabled="state.busy or state.uncertain"/>
+            <div class="small text-muted">Changes are performed on the IMAP server. Special folders cannot be renamed. No folder deletion.</div>
+            <div t-if="state.error" class="alert alert-warning mt-2" t-esc="state.error"/>
+            <t t-set-slot="footer">
+                <button class="btn btn-primary" t-on-click="save" t-att-disabled="state.busy or state.uncertain or !state.name.trim() or (state.operation === 'rename' and !state.folderId)">Apply</button>
+                <button class="btn btn-secondary" t-on-click="props.close" t-att-disabled="state.busy">Close</button>
+            </t>
+        </Dialog>
+    </t>
+    <t t-name="steg_mail_send.BulkStatus">
+        <Dialog title="title" size="'lg'">
+            <div class="small text-muted mb-2">Queued actions are processed by the IMAP worker. A claimed or uncertain operation is never automatically repeated. Check the remote mailbox before retrying.</div>
+            <button class="btn btn-outline-secondary btn-sm mb-2" t-on-click="reload" t-att-disabled="state.busy"><i class="fa fa-refresh"/> Refresh results</button>
+            <div t-if="state.error" class="alert alert-warning" t-esc="state.error"/>
+            <div t-if="props.skipped?.length" class="alert alert-warning">
+                <strong>Not queued:</strong> <t t-esc="props.skipped.length"/>
+                <div t-foreach="props.skipped" t-as="s" t-key="s.id" class="small">#<t t-esc="s.id"/> · <t t-esc="s.reason"/></div>
+            </div>
+            <div t-if="state.rows.length" class="d-flex flex-wrap gap-2 mb-2">
+                <span t-foreach="countRows" t-as="item" t-key="item.key" class="badge text-bg-light"><t t-esc="label(item.key)"/>: <t t-esc="item.value"/></span>
+            </div>
+            <div t-elif="!state.busy" class="text-muted">No queued operations.</div>
+            <div class="overflow-auto" style="max-height:420px">
+                <div t-foreach="state.rows" t-as="r" t-key="r.id" class="border-bottom py-2">
+                    <div class="d-flex gap-2 align-items-center"><strong class="flex-grow-1 text-break" t-esc="r.subject"/><span class="badge text-bg-light" t-esc="label(r.state)"/></div>
+                    <div class="small text-muted"><t t-esc="r.account"/> · <t t-esc="r.operation"/> <t t-if="r.destination">→ <t t-esc="r.destination"/></t></div>
+                    <div t-if="r.diagnostic" class="small text-warning" t-esc="r.diagnostic"/>
+                </div>
+            </div>
+            <t t-set-slot="footer"><button class="btn btn-secondary" t-on-click="props.close">Close</button></t>
+        </Dialog>
+    </t>
+    <t t-name="steg_mail_send.ManagementClient" t-inherit="steg_mail.MailClient" t-inherit-mode="extension">
+        <xpath expr="//span[hasclass('steg-mail-status-dot')]" position="before">
+            <button t-if="account.can_manage_folders" class="steg-mail-icon-button" title="Manage IMAP folders" t-on-click="() => this.openFolderManagement(account)"><i class="fa fa-folder-open-o"/></button>
+        </xpath>
+        <xpath expr="//div[hasclass('steg-mail-list-toolbar')]" position="inside">
+            <button t-if="canBulk" class="steg-mail-mode-toggle" t-on-click="toggleSelection" t-att-disabled="state.listBusy or bulk.busy" t-att-aria-pressed="state.bulkMode"><i class="fa fa-check-square-o"/> <span t-if="state.bulkMode">Exit selection</span><span t-else="">Select</span></button>
+            <button class="steg-mail-icon-button" t-if="canBulk" t-on-click="openBulkHistory" title="Bulk operation history"><i class="fa fa-history"/></button>
+        </xpath>
+        <xpath expr="//div[hasclass('steg-mail-list-toolbar')]" position="after">
+            <div t-if="state.bulkMode" class="border rounded p-2 mt-2">
+                <div class="d-flex align-items-center flex-wrap gap-2 mb-1">
+                    <button class="btn btn-sm btn-outline-secondary" t-on-click="selectPage" t-att-disabled="!bulkSelectableRows.length or bulk.busy">Select / clear page</button>
+                    <span class="small"><t t-esc="state.selectedRows.length"/> selected messages</span>
+                </div>
+                <div class="d-flex flex-wrap gap-1">
+                    <select class="form-select form-select-sm w-auto" t-on-change="changeBulkOperation" t-att-disabled="bulk.busy">
+                        <option value="read" t-att-selected="bulk.operation==='read'">Mark read</option>
+                        <option value="unread" t-att-selected="bulk.operation==='unread'">Mark unread</option>
+                        <option value="star" t-att-selected="bulk.operation==='star'">Star</option>
+                        <option value="unstar" t-att-selected="bulk.operation==='unstar'">Remove star</option>
+                        <option value="move" t-att-selected="bulk.operation==='move'">Move to folder</option>
+                        <option value="archive" t-att-selected="bulk.operation==='archive'">Archive</option>
+                        <option value="trash" t-att-selected="bulk.operation==='trash'">Move to Trash</option>
+                    </select>
+                    <select t-if="bulk.operation==='move'" class="form-select form-select-sm w-auto" t-on-change="changeBulkDestination" t-att-disabled="bulk.busy">
+                        <option value="0">Destination</option>
+                        <option t-foreach="bulkDestinations" t-as="f" t-key="f.id" t-att-value="f.id" t-att-selected="bulk.destination===f.id" t-esc="f.name"/>
+                    </select>
+                    <button class="btn btn-sm btn-primary" t-on-click="confirmBulk" t-att-disabled="bulk.busy or !state.selectedRows.length or (bulk.operation==='move' and !bulkDestinations.some(f=>f.id===bulk.destination))">Apply</button>
+                </div>
+                <div class="small text-muted mt-1">Current folder or one unique remote location. Archive/Trash require configured folders.</div>
+                <div t-if="bulk.error" class="small text-warning" t-esc="bulk.error"/>
+            </div>
+        </xpath>
+    </t>
+</templates>

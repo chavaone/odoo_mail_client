@@ -20,4 +20,24 @@
         <field name="active" eval="True"/>
         <field name="user_id" ref="base.user_root"/>
     </record>
+    <record id="cron_bulk" model="ir.cron">
+        <field name="name">STEG Mail: process manual bulk IMAP actions</field>
+        <field name="model_id" ref="model_steg_mail_bulk_line"/>
+        <field name="state">code</field>
+        <field name="code">model._cron_bulk()</field>
+        <field name="interval_number">1</field>
+        <field name="interval_type">minutes</field>
+        <field name="active" eval="True"/>
+        <field name="user_id" ref="base.user_root"/>
+    </record>
+    <record id="cron_bulk_purge" model="ir.cron">
+        <field name="name">STEG Mail: purge old manual bulk history</field>
+        <field name="model_id" ref="model_steg_mail_bulk_line"/>
+        <field name="state">code</field>
+        <field name="code">model._cron_purge_bulk()</field>
+        <field name="interval_number">1</field>
+        <field name="interval_type">days</field>
+        <field name="active" eval="True"/>
+        <field name="user_id" ref="base.user_root"/>
+    </record>
 </odoo>

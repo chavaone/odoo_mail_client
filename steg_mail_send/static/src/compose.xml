@@ -11,15 +11,13 @@
                                 t-att-selected="a.id === state.accountId" t-esc="a.email"/>
                     </select>
                 </label>
-                <label class="d-flex gap-2 align-items-center"><span class="text-muted" style="min-width:70px">To</span>
-                    <input class="form-control" t-att-value="state.data.to" t-on-input="changeTo" t-on-blur="suggestTargets" placeholder="name@example.org" maxlength="4000"/>
-                </label>
-                <label class="d-flex gap-2 align-items-center"><span class="text-muted" style="min-width:70px">Cc</span>
-                    <input class="form-control" t-model="state.data.cc" maxlength="4000"/>
-                </label>
-                <label class="d-flex gap-2 align-items-center"><span class="text-muted" style="min-width:70px">Bcc</span>
-                    <input class="form-control" t-model="state.data.bcc" maxlength="4000"/>
-                </label>
+                <RecipientField label="'To'" value="state.data.to || ''" accountId="state.accountId" disabled="state.busy"
+                    onChange="value => this.changeRecipient('to',value)" onBlur="() => this.suggestTargets()"/>
+                <RecipientField label="'Cc'" value="state.data.cc || ''" accountId="state.accountId" disabled="state.busy"
+                    onChange="value => this.changeRecipient('cc',value)"/>
+                <RecipientField label="'Bcc'" value="state.data.bcc || ''" accountId="state.accountId" disabled="state.busy"
+                    onChange="value => this.changeRecipient('bcc',value)"/>
+                <div t-if="duplicateRecipients" class="alert alert-warning py-1 mb-0">An address appears in more than one recipient field. Remove duplicates before sending (including Bcc).</div>
                 <label class="d-flex gap-2 align-items-center"><span class="text-muted" style="min-width:70px">Subject</span>
                     <input class="form-control" t-model="state.data.subject" maxlength="500"/>
                 </label>

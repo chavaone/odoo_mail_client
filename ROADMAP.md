@@ -37,13 +37,21 @@
 - `steg_mail_notify`: preferencias personales opt-in, avisos globales dentro de Odoo tras sincronización, Odoo bus con cola privada y comprobación de permisos.
 - Sin acciones destructivas irreversibles ni reintentos de movimientos/envíos inciertos. No se ejecutan reglas sobre el histórico inicial.
 
-## V0.6: colaboración
+## V0.6 (18.0.0.6.0): productividad y rendimiento (implementado para pruebas)
+- Sin addons adicionales: núcleo, contactos y envío ampliados; conservar los siete módulos existentes.
+- Autocompletado de Para/CC/CCO con contactos, identificadores aprobados de afiliación, chips y teclado.
+- Selección de mensajes individuales, operaciones masivas con cola durable, flags, archivo, papelera y movimientos UID MOVE con permisos por cuenta.
+- Búsqueda avanzada combinada sobre índice local, incluyendo estado desconocido de adjuntos, metadatos BODYSTRUCTURE y filtros por contacto.
+- CREATE/RENAME IMAP opt-in para managers, protección de carpetas especiales y actualización de IDs locales tras confirmación.
+- Cursores incrementales, backfill, reconciliación diaria, rotación de flags, espera ante errores y pruebas simuladas.
+
+## V0.7: colaboración
 - Estados de conversación, etiquetas, notas internas propias del cliente y responsables si se decide incluirlos.
 - Mantener notas fuera de toda respuesta externa y de los seguimientos generales.
 
-## V0.7: productividad e integraciones
-- Mejoras de búsqueda, filtros favoritos, acciones masivas y otras integraciones que se prioricen.
-- Guardado automático de borradores y mejoras de experiencia.
+## V0.8: integraciones y experiencia
+- Filtros favoritos, guardado automático de borradores y otras integraciones que se prioricen.
+- Conservar el principio de un compositor independiente y el historial bidireccional de chatter.
 
 ## V1.0: estabilización
 - Pruebas reales con proveedor de correo de STEG, concurrencia, rendimiento y recuperación de errores.
@@ -51,4 +59,4 @@
 - Revisión de permisos de documentos, adjuntos, búzones y chatter, y del entorno de pruebas.
 - Documentación de despliegue, copia de seguridad, retención y desconexión.
 
-La v0.5 añade editor HTML, plantillas, programación, reglas y notificaciones sin alterar el principio de un compositor independiente y un historial compartido con el chatter. Queda pendiente instalar y validar las versiones dentro de Odoo 18 y con un proveedor IMAP real.
+La v0.6 amplía la productividad y sincronización sin alterar el principio de un compositor independiente y un historial compartido con el chatter. Queda pendiente instalar y validar las versiones dentro de Odoo 18 y con un proveedor IMAP real.

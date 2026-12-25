@@ -9,16 +9,25 @@ class SimulatedMailbox:
     def __init__(self):
         self.uids = {2, 5}
         self.seen = True
+        self.full_searches = 0
+        self.failed_uids = set()
 
     def examine(self, key):
         return self.validity
 
     def search(self, since=None):
+        self.full_searches += 1
         return set(self.uids)
+
+    def search_range(self, low, high=None, since=None):
+        return {uid for uid in self.uids if uid >= low and (high is None or uid <= high)}
+
+    def search_exact(self, uids):
+        return self.uids & set(uids)
 
     def headers(self, uids):
         return {uid: ({"subject": f"Message {uid}", "size_bytes": 100},
-                      self.flags([uid])[uid]) for uid in uids if uid in self.uids}
+                      self.flags([uid])[uid]) for uid in uids if uid in self.uids and uid not in self.failed_uids}
 
     def flags(self, uids):
         return {uid: {"is_seen": self.seen, "is_flagged": False, "is_deleted": False}
@@ -53,3 +62,24 @@ class TestMailSync(TransactionCase):
         self.assertEqual(folder._sync_folder(remote, since, 10), 1)
         self.assertEqual(Location.search_count(domain), 3)
         self.assertEqual(Location.search_count(domain + [("remote_present", "=", True)]), 1)
+
+    def test_incremental_fast_path_and_unfetched_gap(self):
+        account = self.env["steg.mail.account"].sudo().create({
+            "name": "Incremental", "email": "incremental@example.invalid", "imap_host": "mail.example.invalid",
+            "imap_login": "test", "imap_secret_env": "STEG_MAIL_SECRET_TEST",
+        })
+        folder = self.env["steg.mail.folder"].sudo().create({
+            "account_id": account.id, "name": "INBOX", "wire_key": "SU5CT1g=", "sync_enabled": True,
+        })
+        remote = SimulatedMailbox()
+        since = date(2026, 1, 1)
+        folder._sync_folder(remote, since, 10)
+        before = remote.full_searches
+        remote.uids |= {6, 7}
+        remote.failed_uids = {6}
+        self.assertEqual(folder._sync_folder(remote, since, 10), 1)
+        self.assertEqual(int(folder.incremental_uid), 5)
+        remote.failed_uids.clear()
+        self.assertEqual(folder._sync_folder(remote, since, 10), 1)
+        self.assertEqual(int(folder.incremental_uid), 7)
+        self.assertEqual(remote.full_searches, before)

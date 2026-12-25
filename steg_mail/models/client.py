@@ -103,7 +103,8 @@ class MailClient(models.Model):
                 formatted.append({
                     "id": folder.id, "name": folder.name, "label": parts[-1] if depth else folder.name,
                     "depth": min(depth, 8), "selectable": folder.selectable, "sync_enabled": folder.sync_enabled,
-                    "inbox": folder.is_inbox, "sent": folder.is_sent, "unread": unread.get(folder.id, 0),
+                    "inbox": folder.is_inbox, "sent": folder.is_sent, "archive": folder.is_archive,
+                    "trash": folder.is_trash, "special": folder.is_special, "unread": unread.get(folder.id, 0),
                 })
             formatted.sort(key=lambda f: (not f["inbox"], f["name"].casefold()))
             result.append({"id": account.id, "name": account.name, "email": account.email,
@@ -160,16 +161,17 @@ class MailClient(models.Model):
             "account": self.account_id.name, "account_id": self.account_id.id,
             "read": self.is_read, "flagged": self.is_flagged, "available": self.remote_available,
             "snippet": " ".join((self.preview_text or "").split())[:160],
-            "size": self.size_bytes, "attachment_count": len(self.attachment_ids),
-            "attachment_known": self.preview_complete or bool(self.attachment_ids),
+            "size": self.size_bytes, "attachment_count": len(self.attachment_ids) or self.attachment_count_hint,
+            "attachment_known": self.preview_complete or bool(self.attachment_ids) or self.attachment_index_state in ("hint", "confirmed"),
+            "attachment_hint": self.attachment_index_state == "hint",
             "thread_count": thread_count,
         }
 
     @api.model
-    def mailbox_list(self, mode="inbox", account_id=False, folder_id=False, query="", offset=0, grouped=True):
+    def mailbox_list(self, mode="inbox", account_id=False, folder_id=False, query="", offset=0, grouped=True, advanced=None):
         if type(offset) is not int or offset < 0 or offset > 100000:
             raise UserError(_("Invalid page."))
-        domain = self._client_domain(mode, account_id, folder_id, query)
+        domain = self._client_advanced_domain(advanced) if advanced is not None else self._client_domain(mode, account_id, folder_id, query)
         rows = []
         if grouped:
             groups = self._read_group(domain, ["thread_id"], ["message_date:max", "id:count", "id:max"],

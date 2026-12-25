@@ -1,0 +1,210 @@
+"""Durable, bounded manual IMAP operations; no automatic retry after claim."""
+import logging
+import os
+import uuid
+from datetime import timedelta
+
+from odoo import _, api, fields, models
+from odoo.exceptions import AccessError, UserError
+
+from odoo.addons.steg_mail.services import imap_readonly as transport
+from ..services import imap_write
+
+_logger = logging.getLogger(__name__)
+
+
+class BulkLine(models.Model):
+    _name = "steg.mail.bulk.line"
+    _description = "Private queued manual IMAP operation"
+    _order = "id"
+
+    batch_key = fields.Char(required=True, index=True)
+    owner_id = fields.Many2one("res.users", required=True, index=True, ondelete="cascade")
+    account_id = fields.Many2one("steg.mail.account", required=True, index=True, ondelete="cascade")
+    message_id = fields.Many2one("steg.mail.message", required=True, ondelete="cascade")
+    location_id = fields.Many2one("steg.mail.message.location", required=True, ondelete="cascade")
+    source_folder_id = fields.Many2one("steg.mail.folder", required=True, ondelete="restrict")
+    uid = fields.Char(required=True)
+    uidvalidity = fields.Char(required=True)
+    operation = fields.Selection([("Seen", "Read"), ("Flagged", "Star"), ("MOVE", "Move")], required=True)
+    flag_value = fields.Boolean()
+    destination_id = fields.Many2one("steg.mail.folder", ondelete="restrict")
+    state = fields.Selection([("pending", "Queued"), ("processing", "Claimed"), ("done", "Done"),
+        ("skipped", "Skipped"), ("uncertain", "Verify on server")], default="pending", required=True, index=True)
+    diagnostic = fields.Char()
+
+    def _validate_claim(self):
+        self.ensure_one()
+        account, loc = self.account_id, self.location_id
+        Message = self.env["steg.mail.message"].with_user(self.owner_id)
+        if (not self.owner_id.active or not account.active or not account.imap_write_enabled
+                or account.id not in Message._client_editable_accounts().ids
+                or loc.message_id._canonical() != self.message_id._canonical()
+                or loc.account_id != account or loc.folder_id != self.source_folder_id
+                or not loc.folder_id.present or not loc.remote_present or loc.is_deleted
+                or loc.uid != self.uid or loc.uidvalidity != self.uidvalidity
+                or loc.folder_id.uidvalidity != self.uidvalidity):
+            raise UserError(_("Permission or indexed source changed; no action performed."))
+        Message._client_record(self.message_id.id, editing=True)
+        if self.operation == "MOVE" and (not self.destination_id.present or not self.destination_id.selectable
+                or self.destination_id.account_id != account or self.destination_id == loc.folder_id):
+            raise UserError(_("Destination unavailable; no action performed."))
+
+    def _process_claim(self, session):
+        self.ensure_one()
+        try:
+            self._validate_claim()
+            loc = self.location_id
+            uid = imap_write.select_uid(session, loc.folder_id.wire_key, self.uidvalidity, self.uid)
+            if self.operation == "MOVE" and "MOVE" not in {
+                str(c.decode() if isinstance(c, bytes) else c).upper() for c in session.conn.capabilities
+            }:
+                raise UserError(_("UID MOVE is unavailable; no copy/delete fallback."))
+        except (AccessError, UserError, transport.MailError) as exc:
+            self.write({"state": "skipped", "diagnostic": str(exc)[:300]})
+            return
+        # The durable claim is already committed. Any error after the write
+        # command begins is uncertain, even if a provider may have rejected it.
+        try:
+            if self.operation == "MOVE":
+                transport._check(session.conn.uid("MOVE", uid, transport.mailbox_arg(self.destination_id.wire_key)))
+                loc.remote_present = False
+                # Prioritize the destination for normal indexing if enabled.
+                self.destination_id.last_attempt = False
+            else:
+                transport._check(session.conn.uid("STORE", uid,
+                    "+FLAGS.SILENT" if self.flag_value else "-FLAGS.SILENT", "(\\" + self.operation + ")"))
+                flags = session.flags([int(uid)]).get(int(uid))
+                field = "is_seen" if self.operation == "Seen" else "is_flagged"
+                if not flags or flags[field] != self.flag_value:
+                    raise transport.MailError("Unable to confirm updated flags.")
+                loc.write(flags)
+            self.state = "done"
+        except transport.MailError:
+            self.write({"state": "uncertain", "diagnostic": _("Check the remote mailbox before retrying.")})
+
+    @api.model
+    def _cron_bulk(self):
+        if os.environ.get("STEG_MAIL_ALLOWED_DB") != self.env.cr.dbname:
+            return
+        Line = self.sudo()
+        # A crashed worker may have changed IMAP. Never automatically repeat.
+        expired = Line.search([("state", "=", "processing"), ("write_date", "<", fields.Datetime.now() - timedelta(hours=1))], limit=100)
+        expired.write({"state": "uncertain", "diagnostic": _("Interrupted job; verify on server before retrying.")})
+        self.env.cr.execute("SELECT id FROM steg_mail_bulk_line WHERE state='pending' ORDER BY id FOR UPDATE SKIP LOCKED LIMIT 1")
+        hit = self.env.cr.fetchone()
+        if not hit:
+            return
+        first = Line.browse(hit[0])
+        self.env.cr.execute("""SELECT id FROM steg_mail_bulk_line
+            WHERE state='pending' AND account_id=%s AND batch_key=%s
+            ORDER BY id FOR UPDATE SKIP LOCKED LIMIT 10""", (first.account_id.id, first.batch_key))
+        rows = Line.browse([r[0] for r in self.env.cr.fetchall()])
+        rows.write({"state": "processing"})
+        self.env.cr.commit()
+        self.env.invalidate_all()
+        account = first.account_id
+        if not account._lock():
+            rows.write({"state": "pending"})
+            self.env.cr.commit()
+            return
+        # Do not connect on behalf of revoked users or disabled accounts.
+        ready = Line.browse()
+        for row in rows:
+            try:
+                row._validate_claim()
+                ready |= row
+            except (AccessError, UserError):
+                row.write({"state": "skipped", "diagnostic": _("Permission or source changed; no action performed.")})
+        try:
+            if ready:
+                with account._connection() as session:
+                    for row in ready:
+                        try:
+                            with self.env.cr.savepoint():
+                                row._process_claim(session)
+                        except Exception:
+                            _logger.warning("STEG Mail bulk line %s needs verification", row.id)
+                            row.write({"state": "uncertain", "diagnostic": _("Unexpected failure; verify on server.")})
+        except transport.MailError:
+            ready.filtered(lambda row: row.state == "processing").write({
+                "state": "uncertain", "diagnostic": _("Connection interrupted; verify before retrying.")})
+        self.env.cr.commit()
+
+    @api.model
+    def _cron_purge_bulk(self):
+        self.sudo().search([("state", "in", ["done", "skipped", "uncertain"]),
+            ("write_date", "<", fields.Datetime.now() - timedelta(days=30))], limit=1000).unlink()
+
+
+class BulkClient(models.Model):
+    _inherit = "steg.mail.message"
+
+    @api.model
+    def mailbox_bulk_enqueue(self, message_ids, operation, value=False, source_folder_id=False):
+        if not isinstance(message_ids, list) or not 1 <= len(message_ids) <= 100 or any(
+                type(mid) is not int or mid <= 0 for mid in message_ids):
+            raise UserError(_("Select between 1 and 100 individual messages."))
+        if operation not in ("Seen", "Flagged", "MOVE", "archive", "trash"):
+            raise UserError(_("Unsupported bulk operation."))
+        if operation in ("Seen", "Flagged") and type(value) is not bool:
+            raise UserError(_("Invalid flag value."))
+        if os.environ.get("STEG_MAIL_ALLOWED_DB") != self.env.cr.dbname:
+            raise UserError(_("IMAP operations are disabled in this database."))
+        accounts = self._client_editable_accounts()
+        source = self._client_folder(source_folder_id, accounts) if source_folder_id is not False else False
+        destination = self._client_folder(value, accounts) if operation == "MOVE" else False
+        batch = uuid.uuid4().hex
+        accepted, skipped, used = [], [], set()
+        for mid in dict.fromkeys(message_ids):
+            try:
+                message = self._client_record(mid, editing=True)
+                account = message.account_id.sudo()
+                if not account.imap_write_enabled:
+                    raise AccessError(_("IMAP writes disabled."))
+                locs = message.location_ids.filtered(lambda l: l.remote_present and not l.is_deleted and l.folder_id.present)
+                if source:
+                    locs = locs.filtered(lambda l: l.folder_id == source)
+                if len(locs) != 1:
+                    raise UserError(_("No unique remote source. Select a folder first."))
+                loc = locs.sudo()
+                if loc.id in used:
+                    raise UserError(_("This remote location is already selected."))
+                target = destination
+                if operation in ("archive", "trash"):
+                    target = account.imap_archive_folder_id if operation == "archive" else account.imap_trash_folder_id
+                if operation in ("MOVE", "archive", "trash"):
+                    if (not target or target.account_id != account or not target.present or not target.selectable
+                            or target == loc.folder_id):
+                        raise UserError(_("Destination missing, unavailable, or outside this mailbox."))
+                accepted.append({
+                    "batch_key": batch, "owner_id": self.env.uid, "account_id": account.id,
+                    "message_id": message.id, "location_id": loc.id, "source_folder_id": loc.folder_id.id,
+                    "uid": loc.uid, "uidvalidity": loc.uidvalidity,
+                    "operation": "MOVE" if target else operation,
+                    "flag_value": value if operation in ("Seen", "Flagged") else False,
+                    "destination_id": target.id if target else False,
+                })
+                used.add(loc.id)
+            except (UserError, AccessError) as exc:
+                skipped.append({"id": mid, "reason": str(exc)[:300]})
+        if accepted:
+            self.env["steg.mail.bulk.line"].sudo().create(accepted)
+        return {"batch": batch if accepted else False, "queued": len(accepted), "skipped": skipped}
+
+    @api.model
+    def mailbox_bulk_status(self, batch=False):
+        accounts = self._client_accounts()
+        domain = [("owner_id", "=", self.env.uid), ("account_id", "in", accounts.ids)]
+        if batch is not False:
+            if not isinstance(batch, str) or len(batch) != 32:
+                raise UserError(_("Invalid batch."))
+            domain.append(("batch_key", "=", batch))
+        rows = self.env["steg.mail.bulk.line"].sudo().search(domain, order="id desc", limit=100)
+        return [{"batch": r.batch_key, "id": r.id, "message_id": r.message_id.id, "account": r.account_id.name,
+                 "subject": r.message_id.subject or _("(No subject)"),
+                 "operation": (_("Move") if r.operation == "MOVE" else
+                    (_("Mark read") if r.flag_value else _("Mark unread")) if r.operation == "Seen" else
+                    (_("Star") if r.flag_value else _("Remove star"))),
+                 "state": r.state, "diagnostic": r.diagnostic or "", "destination": r.destination_id.name or ""}
+                for r in rows]

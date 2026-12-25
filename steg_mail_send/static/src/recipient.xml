@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+    <t t-name="steg_mail_send.RecipientField">
+        <div class="d-flex gap-2 align-items-start">
+            <label class="text-muted mt-2" style="min-width:70px" t-esc="props.label"/>
+            <div class="position-relative flex-grow-1" style="min-width:0">
+                <div class="form-control d-flex flex-wrap gap-1 align-items-center" style="min-height:38px">
+                    <span class="badge rounded-pill text-bg-light border text-wrap" t-foreach="state.tokens" t-as="token" t-key="token_index">
+                        <t t-esc="token"/>
+                        <button type="button" class="btn btn-sm p-0 ms-1" t-att-disabled="props.disabled" title="Remove recipient" t-on-click="() => this.remove(token_index)"><i class="fa fa-times"/></button>
+                    </span>
+                    <input class="border-0 flex-grow-1 bg-transparent" style="min-width:125px;outline:none" maxlength="4000"
+                           t-att-aria-label="props.label" t-att-disabled="props.disabled" t-att-value="state.input"
+                           placeholder="Name, email or affiliation number" t-on-input="onInput" t-on-focus="focusInput" t-on-blur="blurInput" t-on-keydown="keydown"
+                           autocomplete="off"/>
+                </div>
+                <div t-if="state.focus and (state.suggestions.length or state.busy)" class="position-absolute start-0 end-0 list-group shadow bg-white overflow-auto" style="z-index:1100;max-height:240px">
+                    <span t-if="state.busy" class="list-group-item small text-muted">Searching contacts...</span>
+                    <button t-foreach="state.suggestions" t-as="s" t-key="s.id" class="list-group-item list-group-item-action"
+                            t-att-class="state.active === s_index ? 'active' : ''" type="button" t-on-mousedown="ev => ev.preventDefault()" t-on-click="() => this.choose(s)">
+                        <div class="fw-semibold" t-esc="s.name"/><small t-esc="s.email"/>
+                        <div t-foreach="s.affiliations" t-as="aff" t-key="aff_index" class="small">
+                            <i class="fa fa-id-card-o"/> <t t-esc="aff.label"/> · <t t-esc="aff.identifier"/>
+                        </div>
+                    </button>
+                </div>
+                <div t-if="state.error" class="small text-warning" t-esc="state.error"/>
+            </div>
+        </div>
+    </t>
+</templates>

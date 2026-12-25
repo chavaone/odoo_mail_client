@@ -101,3 +101,21 @@ class MailPartnerClient(models.Model):
             raise AccessError(_("This contact is not available for this message."))
         partner = self.env["res.partner"].with_context(active_test=False).browse(partner_id)
         return partner.action_steg_mail_history()
+
+    @api.model
+    def mailbox_state(self):
+        result = super().mailbox_state()
+        result["contact_search"] = self.env["res.partner"].has_access("read")
+        return result
+
+    @api.model
+    def _client_contact_domain(self, contact_id, accounts):
+        contact = self.env["res.partner"].with_context(active_test=False).search([("id", "=", contact_id)], limit=1)
+        if not contact:
+            raise AccessError(_("This contact is unavailable."))
+        return contact._steg_mail_history_domain(accounts.ids)
+
+    @api.model
+    def mailbox_contact_search(self, query):
+        self._client_accounts()
+        return self.env["res.partner"]._steg_mail_recipient_candidates(query, for_recipient=False)

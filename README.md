@@ -1,10 +1,10 @@
 # STEG Mail / Odoo Mail Client
 
-Aplicación de correo para Odoo 18 Community. **v0.5 de pruebas (18.0.0.5.0)**.
+Aplicación de correo para Odoo 18 Community. **v0.6 de pruebas (18.0.0.6.0)**.
 Consulte [ROADMAP.md](ROADMAP.md) para el plan, incluida la integración con chatter.
 Licencia AGPL-3.0.
 
-## Qué hace el núcleo (v0.1–v0.5)
+## Qué hace el núcleo (v0.1–v0.6)
 
 - Cliente OWL de tres paneles integrado en el backend de Odoo, con navegación adaptativa a pantallas estrechas.
 - Bandeja de entrada unificada, lista de cuentas y carpetas/subcarpetas, enviados, no leídos y destacados, indexación y paginación.
@@ -15,6 +15,48 @@ Licencia AGPL-3.0.
 - Reconciliación de mensajes por huella SHA-256 del mensaje RFC completo al consultarlo. Las ubicaciones IMAP se conservan; las referencias antiguas siguen resolviendo al mensaje canónico. No fusiona por Message-ID ni entre cuentas.
 - Cuentas IMAP con TLS verificado (TLS implícito o STARTTLS), autorización explícita por cuenta, registro de sincronización, caché configurable.
 - El núcleo sin el addon de envío sigue siendo **de solo lectura respecto a IMAP**. El addon opcional v0.4 activa SMTP y operaciones IMAP explícitas por cuenta.
+
+## Novedades de v0.6: productividad del cliente
+
+**No se instala ningún addon nuevo.** Se amplían los módulos ya presentes; los siete manifiestos se versionan a 18.0.0.6.0. Los addons de chatter, plantillas, reglas y avisos mantienen sus funciones.
+
+### Destinatarios (steg_mail_send / steg_mail_partner)
+
+- Para, CC y CCO tienen selector con sugerencias por nombre, correo y número/identificador de afiliación aprobado, entrada manual, varias direcciones, chips eliminables, teclado y consulta con debounce. El texto introducido se conserva incluso si es inválido para que no se pierda silenciosamente.
+- Configurar el número de afiliación en **Correo → Configuración → Affiliation profiles**: elegir el campo almacenado Char/Integer de la ficha (por ejemplo `numero_afiliado`), añadirlo a los campos aprobados y seleccionarlo como **Recipient identifier**. La relación con `res.partner` debe estar configurada si no es el propio contacto. Las búsquedas y etiquetas de perfil usan los permisos del usuario, no sudo sobre contactos/afiliación.
+- Los contactos activos con una dirección válida pueden usarse como destinatarios; la búsqueda avanzada de historial también admite archivados. El envío exige eliminar direcciones duplicadas entre Para, CC y CCO; los borradores pueden conservarlas para corregirlas. Revisar cualquier correo ya programado en v0.5 que tuviera duplicados entre campos.
+- No se cambia el motor de envío SMTP ni la publicación/captura del chatter; las plantillas siguen utilizando el destinatario establecido en Para.
+
+### Acciones masivas y carpetas (steg_mail / steg_mail_send)
+
+- Pulsar **Select** en el listado para ver mensajes individuales y marcar la página actual o filas concretas. Se admite un máximo de 100 mensajes por petición. Seleccionar una acción: leído/no leído, destacar/quitar destacado, mover a una carpeta, archivar o mover a Papelera.
+- Se modifica **una única ubicación IMAP por mensaje**: la carpeta abierta si se está dentro de una, o una única ubicación remota cuando se usa la vista agregada. Si hay varias, el mensaje se omite y se pide seleccionar la carpeta. No se actúa sobre todos los correos de una conversación. Mover a una carpeta concreta exige una misma cuenta; Archive/Trash se resuelven por cuenta.
+- En la pestaña SMTP and write synchronization de la cuenta, activar **Allow IMAP read/star flags and moves** y configurar las carpetas de archivo/papelera; deben ser reales y pertenecer al mismo buzón. Habilitar también su sincronización para que se vean los mensajes movidos. No se adivina el destino ni se elimina definitivamente correo.
+- La cola privada de operaciones manuales registra estado de cada mensaje, propietario, ubicación UID/UIDVALIDITY y destino. El cron **STEG Mail: process manual bulk IMAP actions** está activo por defecto, maneja hasta 10 líneas del mismo buzón/lote por ejecución y requiere la autorización de base de datos. El icono de historial permite revisar resultados, incluidas omisiones iniciales, pendientes y operaciones inciertas. Los resultados persistentes se conservan 30 días; las omisiones al encolar se muestran en el diálogo de ese lote. Los permisos se revalidan antes de escribir.
+- Un movimiento exige UID MOVE; no se usa COPY + DELETE, EXPUNGE ni CLOSE. Un trabajo interrumpido queda incierto y no se reintenta automáticamente. No se debe repetir hasta comprobar el correo en el servidor.
+- Activar **Allow mailbox managers to create and rename folders** por cuenta además de IMAP write. Solo un usuario con rol manager explícito de esa cuenta podrá pulsar el icono de carpeta en su cabecera. Crear carpeta raíz o hija, renombrar un solo nivel preservando los IDs locales y descendientes confirmados por LIST. Las carpetas especiales o configuradas como Sent, Archive o Trash y sus ascendientes se protegen. Se usa modified UTF-7; no se admite eliminación de carpetas. Si LIST no confirma un cambio, verificar/discover antes de repetir. La carpeta nueva se habilita para indexación si es seleccionable; la indexación de carpetas ya existentes sigue dependiendo de su configuración.
+- Los cambios de UIDVALIDITY tras un renombrado se detectan en la próxima sincronización; una operación individual verifica la generación antes de escribir. Si un servidor ejecuta RENAME pero se pierde la respuesta de confirmación, no es posible garantizar la conservación automática de los IDs locales: comprobar en el servidor y redescubrir.
+
+### Búsqueda avanzada y rendimiento (steg_mail / steg_mail_partner)
+
+- **Filters** abre búsqueda combinable por varias cuentas/carpetas autorizadas, remitente, Para/CC, asunto, texto en caché, intervalo de fechas (zona horaria del usuario y fecha final inclusiva), contacto/afiliado asociado, presencia/nombre/tipo MIME de adjuntos, tamaño, lectura, destacado, disponibilidad y enviado/no indexado como enviado. Las vistas agrupadas y paginación son compatibles. CCO no se indexa para búsquedas.
+- La búsqueda avanzada opera sobre el índice local, incluyendo copias históricas; la búsqueda IMAP TEXT por carpeta sigue disponible de forma separada. No equivale a una búsqueda de texto completo de todo el servidor. No se añaden etiquetas/estados de trabajo internos en esta versión.
+- El nuevo índice de adjuntos utiliza BODYSTRUCTURE en lotes de hasta 20 UIDs durante la rotación de flags. Es configurable por cuenta y no descarga archivos ni genera identificadores de partes descargables. Los resultados son estimaciones, confirmadas al leer el MIME completo. Respuestas no soportadas, literales IMAP o parámetros RFC2231 complejos permanecen desconocidos y se pueden completar al abrir el correo. Distinguir «sin adjuntos conocidos» y «desconocido». Se mantienen los metadatos aunque caduque la caché del cuerpo.
+- La sincronización normal consulta UIDs posteriores al cursor persistente y realiza backfill histórico separado, con prioridad para nuevas llegadas y lotes acotados, sin adelantar el cursor a través de un FETCH incompleto. La reconciliación completa de UIDs se realiza cada 24 horas por carpeta, al cambiar la fecha inicial o la generación y al actualizar por primera vez. Las flags y ausencias se comprueban de manera rotativa en lotes; los borrados externos pueden tardar hasta esa revisión. La búsqueda inicial, el backfill y la reconciliación pueden seguir devolviendo listas grandes de UIDs, no se promete rendimiento constante en buzones muy grandes.
+- Fallos completos de sincronización aplican espera incremental (hasta una hora, o el intervalo configurado si es mayor) y conservan los cursores. Las operaciones de escritura inciertas no se reintentan; se mantienen reglas y avisos para llegadas posteriores al baseline, sin generar eventos masivos sobre el histórico.
+
+### Actualizar desde v0.5
+
+1. Hacer copia de seguridad y actualizar el repositorio en `addons_path`. Utilizar primero la base de pruebas; un clon de producción debe seguir sin autorización de red hasta revisar cuentas/secretos y colas heredadas.
+2. Actualizar los módulos **que ya estén instalados**; si están instalados los siete:
+
+```bash
+odoo -d odoo_test_mail --addons-path=/path/odoo/addons,/path/this/repository -u steg_mail,steg_mail_partner,steg_mail_chatter,steg_mail_send,steg_mail_template,steg_mail_rules,steg_mail_notify --stop-after-init
+```
+
+3. Reiniciar Odoo y recargar los assets del navegador. Configurar el identificador de afiliación, Archive/Trash, gestión de carpetas y revisar los crons. Las opciones de escritura de carpeta están desactivadas por defecto; no habilitar sin revisar permisos. La primera sincronización hace reconciliación completa; no borra el índice previo.
+4. Probar con dos usuarios (lector y editor/manager) y un buzón de pruebas: búsqueda, destinatarios, flags, archivo/papelera, renombrado con subcarpetas, expiración del índice, regla y aviso tras llegada nueva, y correo desde/hacia chatter.
+5. Se comprobaron pruebas de servicios Python sin Odoo, sintaxis Python/JS/XML y manifiestos. Los tests ORM de v0.6 se incluyen para ejecutar dentro de Odoo 18; no se han ejecutado aquí ni se ha probado el proveedor real, la interfaz OWL o el rendimiento con buzones de producción.
 
 ## Novedades de v0.5: redacción avanzada y automatización
 
@@ -75,7 +117,7 @@ odoo -d odoo_test_mail --addons-path=/path/odoo/addons,/path/this/repository -u 
 odoo -d odoo_test_mail --addons-path=/path/odoo/addons,/path/this/repository -i steg_mail_template,steg_mail_rules,steg_mail_notify --stop-after-init
 ```
 
-Siguen pendientes los estados colaborativos, etiquetas, notas internas, responsables, guardado automático y búsqueda avanzada. No se ha comprobado el editor, los assets OWL, el bus ni la ejecución real de las reglas en una instancia Odoo 18 desde este entorno.
+En v0.5 quedaban pendientes estados colaborativos, etiquetas, notas internas, responsables, guardado automático y búsqueda avanzada (esta última incorporada en v0.6). No se ha comprobado el editor, los assets OWL, el bus ni la ejecución real de las reglas en una instancia Odoo 18 desde este entorno.
 
 ## Novedades de v0.4: envío y chatter bidireccional
 

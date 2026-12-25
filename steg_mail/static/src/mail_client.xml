@@ -79,7 +79,8 @@
                                 aria-label="Search mail server" t-att-disabled="!state.folderId or state.input.trim().length &lt; 2 or state.listBusy"><i class="fa fa-cloud"/></button>
                     </div>
                     <div class="steg-mail-list-toolbar">
-                        <button class="steg-mail-mode-toggle" t-on-click="toggleThreads" t-att-disabled="state.listBusy" t-att-aria-pressed="state.grouped and !state.remote">
+                        <button class="steg-mail-mode-toggle" t-on-click="openAdvanced" t-att-disabled="state.listBusy" title="Advanced search"><i class="fa fa-sliders"/> <span>Filters</span></button>
+                        <button class="steg-mail-mode-toggle" t-on-click="toggleThreads" t-att-disabled="state.listBusy or state.bulkMode" t-att-aria-pressed="state.grouped and !state.remote">
                             <i t-att-class="state.grouped and !state.remote ? 'fa fa-comments-o' : 'fa fa-list'"/>
                             <span t-if="state.grouped and !state.remote">Conversations</span><span t-else="">Messages</span>
                         </button>
@@ -88,6 +89,10 @@
                             <span t-esc="pageNumber"/>
                             <button class="steg-mail-icon-button" t-on-click="() => this.changePage(1)" t-att-disabled="!state.more or state.listBusy" title="Next page" aria-label="Next page"><i class="fa fa-chevron-right"/></button>
                         </div>
+                    </div>
+                    <div class="steg-mail-search-info d-flex align-items-center gap-2" t-if="state.advanced">
+                        <span>Advanced filters · local index</span>
+                        <button class="btn btn-sm btn-link p-0" t-on-click="clearSearch">Clear filters</button>
                     </div>
                     <div class="steg-mail-search-info" t-if="state.remote">
                         <i class="fa fa-cloud" aria-hidden="true"/> Server results: <t t-esc="state.matched"/>
@@ -104,6 +109,10 @@
                     </div>
                     <t t-else="">
                     <t t-foreach="state.rows" t-as="row" t-key="row.id">
+                        <div class="steg-mail-select-row">
+                        <input t-if="state.bulkMode" type="checkbox" class="form-check-input steg-mail-row-checkbox"
+                               t-att-disabled="!bulkSelectableRows.some(r => r.id === row.id)" t-att-checked="state.selectedRows.includes(row.id)"
+                               t-on-change="ev => this.selectRow(row.id,ev.target.checked)" t-att-aria-label="row.subject"/>
                         <button t-att-class="'steg-mail-message-row ' + (row.read ? '' : 'unread ') + (state.selectedId === row.id or (state.grouped and state.detail and state.detail.thread_id === row.thread_id) ? 'selected' : '')"
                                 t-on-click="() => this.openMessage(row.id)">
                             <span class="steg-mail-avatar" t-esc="initials(row.from)"/>
@@ -115,7 +124,7 @@
                                 <div class="steg-mail-subject-row">
                                     <span class="steg-mail-subject" t-esc="row.subject"/>
                                     <i t-if="row.flagged" class="fa fa-star steg-mail-star" title="Starred" aria-hidden="true"/>
-                                    <i t-if="row.attachment_count" class="fa fa-paperclip" title="Attachments" aria-hidden="true"/>
+                                    <i t-if="row.attachment_count" class="fa fa-paperclip" t-att-title="row.attachment_hint ? 'Attachment metadata (IMAP estimate)' : 'Attachments'" aria-hidden="true"/>
                                     <span t-if="row.thread_count > 1" class="steg-mail-thread-count" t-esc="row.thread_count"/>
                                 </div>
                                 <div class="steg-mail-row-bottom">
@@ -124,6 +133,7 @@
                                 </div>
                             </div>
                         </button>
+                        </div>
                     </t>
                     </t>
                 </div>

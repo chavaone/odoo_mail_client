@@ -195,3 +195,16 @@ class Client(models.Model):
             "id": l.id, "folder_id": l.folder_id.id, "name": l.folder_id.name, "seen": l.is_seen, "flagged": l.is_flagged,
         } for l in message.location_ids.filtered(lambda l: l.remote_present and not l.is_deleted)]
         return result
+
+    @api.model
+    def compose_recipient_search(self, account_id, query):
+        self.env["steg.mail.outbox"]._account(account_id)
+        result = []
+        for item in self.env["res.partner"]._steg_mail_recipient_candidates(query):
+            try:
+                email = outgoing.addresses(item["email"], required=True)
+                if len(email) == 1:
+                    result.append(dict(item, email=email[0]))
+            except outgoing.ComposeError:
+                continue
+        return result

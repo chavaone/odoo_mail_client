@@ -20,6 +20,17 @@ class PartnerProfile(models.Model):
     field_ids = fields.Many2many("ir.model.fields", string="Approved display fields",
                                  help="Only fields readable by the current user are displayed.")
 
+    recipient_identifier_id = fields.Many2one("ir.model.fields", ondelete="restrict",
+        help="Optional approved affiliation number/identifier: searchable in autocomplete; displayed only with record and field read access.")
+
+    @api.constrains("recipient_identifier_id", "field_ids", "model_id")
+    def _check_recipient_identifier(self):
+        for profile in self:
+            item = profile.recipient_identifier_id
+            if item and (item not in profile.field_ids or item.model != profile.model_id.model
+                         or item.ttype not in ("char", "integer") or not item.store):
+                raise ValidationError(_("Select an approved stored text or integer field from this profile."))
+
     @api.constrains("model_id", "partner_field_id", "field_ids")
     def _check_configuration(self):
         for profile in self:

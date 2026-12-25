@@ -25,6 +25,7 @@
                                invisible="model_name == 'res.partner'" options="{'no_create': True, 'no_open': True}"/>
                         <field name="field_ids" widget="many2many_tags" options="{'no_create': True, 'no_open': True}"
                                domain="[('model','=',model_name),('store','=',True),('ttype','in',['char','selection','boolean','integer','float','date','datetime','many2one'])]"/>
+                        <field name="recipient_identifier_id" domain="[('id','in',field_ids),('ttype','in',['char','integer'])]" options="{'no_create':True,'no_open':True}"/>
                     </group>
                     <div class="text-muted">These fields are only displayed if the mailbox user can read the related record and the selected fields.</div>
                 </sheet>

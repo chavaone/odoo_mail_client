@@ -31,6 +31,9 @@ class MailAccount(models.Model):
     sync_interval = fields.Integer(default=5, required=True, groups=ADMIN, string="Sync interval (minutes)")
     headers_per_folder = fields.Integer(default=100, required=True, groups=ADMIN)
     folders_per_sync = fields.Integer(default=3, required=True, groups=ADMIN)
+    index_attachment_metadata = fields.Boolean(default=True, groups=ADMIN,
+        help="Index small IMAP BODYSTRUCTURE batches without downloading file contents.")
+    sync_failures = fields.Integer(readonly=True, groups=ADMIN)
     cache_days = fields.Integer(default=30, required=True, groups=ADMIN, string="Preview cache (days)")
     max_preview_mb = fields.Integer(default=5, required=True, groups=ADMIN, string="Maximum message download (MB)")
     last_sync = fields.Datetime(readonly=True)
@@ -122,10 +125,10 @@ class MailAccount(models.Model):
         result = self.sudo()._sync_account()
         return self._notification(result, self.sync_status in ("error", "partial"))
 
-    def _discover(self, session):
+    def _discover(self, session, discovered=None):
         self.ensure_one()
         Folder = self.env["steg.mail.folder"].sudo()
-        discovered = session.folders()
+        discovered = session.folders() if discovered is None else discovered
         if not any(item["is_inbox"] for item in discovered):
             raise transport.MailError("IMAP LIST did not return INBOX; discovery cancelled.")
         existing = {folder.wire_key: folder for folder in Folder.search([("account_id", "=", self.id)])}
@@ -138,7 +141,11 @@ class MailAccount(models.Model):
             vals = dict(item, present=True)
             folder = existing.get(key)
             if folder:
-                folder.write(vals)
+                changes = {key: value for key, value in vals.items() if folder[key] != value}
+                if not folder.present:
+                    changes["last_reconcile"] = False
+                if changes:
+                    folder.write(changes)
             else:
                 Folder.create(dict(vals, account_id=self.id,
                     sync_enabled=bool(item["selectable"] and (item["is_inbox"] or item["is_sent"]))))
@@ -179,7 +186,10 @@ class MailAccount(models.Model):
             errors.append(str(exc))
         # Never store raw provider exceptions or message contents in logs.
         result = "error" if errors and not processed else "partial" if errors else "ok"
-        self.write({"last_sync": started, "next_sync": fields.Datetime.now() + timedelta(minutes=self.sync_interval),
+        failures = min(self.sync_failures + 1, 8) if result == "error" else 0
+        delay = min(max(self.sync_interval, 60), self.sync_interval * (2 ** failures)) if failures else self.sync_interval
+        self.write({"last_sync": started, "sync_failures": failures,
+                    "next_sync": fields.Datetime.now() + timedelta(minutes=delay),
                     "sync_status": result, "last_error": errors[0] if errors else False})
         self.env["steg.mail.sync.log"].sudo().create({
             "account_id": self.id, "started": started, "status": result,

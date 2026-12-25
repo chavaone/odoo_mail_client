@@ -110,7 +110,10 @@ class MailMessagePayload(models.Model):
             other.write({"merged_into_id": target.id, "preview_text": False,
                          "preview_html": False, "preview_cached_at": False, "preview_complete": False})
         target.write({"preview_text": payload["text"], "preview_html": payload["html"],
-                      "preview_cached_at": fields.Datetime.now(), "preview_complete": True})
+                      "preview_cached_at": fields.Datetime.now(), "preview_complete": True,
+                      "attachment_index_state": "confirmed", "attachment_count_hint": len(payload["attachments"]),
+                      "attachment_names_hint": "\n".join(item["name"] for item in payload["attachments"]),
+                      "attachment_types_hint": "\n".join(item["mimetype"] for item in payload["attachments"])})
         Attachment = self.env["steg.mail.attachment"].sudo()
         indexed = {a.part_key: a for a in target.attachment_ids}
         for item in payload["attachments"]:

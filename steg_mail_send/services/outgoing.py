@@ -54,6 +54,8 @@ def normalized(data, require_recipient=False):
     to, cc, bcc = [addresses(string(k, 4000)) for k in ("to", "cc", "bcc")]
     if require_recipient and not (to or cc or bcc):
         raise ComposeError("Enter at least one recipient.")
+    if require_recipient and len({a.casefold() for a in to + cc + bcc}) != len(to + cc + bcc):
+        raise ComposeError("Remove duplicate addresses across To, Cc and Bcc.")
     if len({a.casefold() for a in to + cc + bcc}) > 50:
         raise ComposeError("Too many recipients (maximum 50).")
     subject = string("subject", 500)

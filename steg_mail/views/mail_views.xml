@@ -45,10 +45,10 @@
                         <page string="Synchronization" groups="steg_mail.group_steg_mail_admin">
                             <group>
                                 <group><field name="sync_enabled"/><field name="sync_since"/><field name="sync_interval"/>
-                                    <field name="headers_per_folder"/><field name="folders_per_sync"/>
+                                    <field name="headers_per_folder"/><field name="folders_per_sync"/><field name="index_attachment_metadata"/>
                                 </group>
                                 <group><field name="cache_days"/><field name="max_preview_mb"/><field name="last_sync"/>
-                                    <field name="next_sync"/><field name="last_error"/>
+                                    <field name="next_sync"/><field name="sync_failures"/><field name="last_error"/>
                                 </group>
                             </group>
                         </page>
@@ -58,6 +58,8 @@
                                     <field name="name" readonly="1"/><field name="present" readonly="1"/>
                                     <field name="selectable" readonly="1"/><field name="sync_enabled"/>
                                     <field name="pending_count" readonly="1" groups="steg_mail.group_steg_mail_admin"/>
+                                    <field name="backfill_pending" readonly="1" groups="steg_mail.group_steg_mail_admin" optional="hide"/>
+                                    <field name="last_reconcile" readonly="1" groups="steg_mail.group_steg_mail_admin" optional="hide"/>
                                     <field name="last_sync" readonly="1"/><field name="last_error" readonly="1" groups="steg_mail.group_steg_mail_admin"/>
                                 </list>
                             </field>

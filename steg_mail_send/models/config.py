@@ -23,6 +23,21 @@ class Account(models.Model):
                                       default="local", required=True, groups=ADMIN)
     smtp_sent_folder_id = fields.Many2one("steg.mail.folder", groups=ADMIN, ondelete="restrict")
     imap_write_enabled = fields.Boolean(default=False, groups=ADMIN, string="Allow IMAP read/star flags and moves")
+    imap_folder_manage_enabled = fields.Boolean(default=False, groups=ADMIN,
+        string="Allow mailbox managers to create and rename folders")
+    imap_archive_folder_id = fields.Many2one("steg.mail.folder", groups=ADMIN, ondelete="restrict")
+    imap_trash_folder_id = fields.Many2one("steg.mail.folder", groups=ADMIN, ondelete="restrict")
+
+    @api.constrains("imap_archive_folder_id", "imap_trash_folder_id", "smtp_sent_folder_id")
+    def _check_special_folders(self):
+        for rec in self:
+            archive, trash = rec.imap_archive_folder_id, rec.imap_trash_folder_id
+            for folder in archive | trash:
+                if folder.account_id != rec or not folder.selectable or folder.is_inbox or folder.is_sent or folder == rec.smtp_sent_folder_id:
+                    raise ValidationError(_("Choose a selectable non-Inbox/non-Sent folder in this mailbox."))
+            if archive and archive == trash:
+                raise ValidationError(_("Archive and Trash must be different folders."))
+
     chatter_publish_sent = fields.Boolean(default=False, groups=ADMIN, string="Publish client sends to selected native chatter")
     chatter_import_sent = fields.Boolean(default=False, groups=ADMIN,
         string="Include sent native chatter emails in this mailbox",

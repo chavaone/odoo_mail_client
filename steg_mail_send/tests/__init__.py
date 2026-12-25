@@ -1,2 +1,3 @@
 from . import test_sent_history
 from . import test_schedule
+from . import test_v06_management

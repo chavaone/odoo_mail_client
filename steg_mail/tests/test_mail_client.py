@@ -72,3 +72,16 @@ class TestMailClient(TransactionCase):
         self.assertEqual(attachments.name, "test.txt")
         with self.assertRaises(AccessError):
             attachments.with_user(self.admin).read(["name"])
+
+    def test_advanced_search_known_unknown_and_membership(self):
+        rpc = self.env["steg.mail.message"].with_user(self.reader)
+        self.parent.sudo().write({"attachment_index_state": "hint", "attachment_count_hint": 1,
+                                  "attachment_names_hint": "example.pdf", "attachment_types_hint": "application/pdf"})
+        rows = rpc.mailbox_list(grouped=False, advanced={"accounts":[self.a.id], "filename":"example.pdf", "attachment":"yes"})["rows"]
+        self.assertEqual([r["id"] for r in rows], [self.parent.id])
+        rows = rpc.mailbox_list(grouped=False, advanced={"attachment":"unknown"})["rows"]
+        self.assertEqual([r["id"] for r in rows], [self.reply.id])
+        with self.assertRaises(AccessError):
+            rpc.mailbox_list(grouped=False, advanced={"accounts":[self.b.id]})
+        with self.assertRaises(AccessError):
+            rpc.mailbox_list(grouped=False, advanced={"folders":[self.fb.id]})

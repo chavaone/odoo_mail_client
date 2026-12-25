@@ -14,7 +14,8 @@ def select_uid(session, key, validity, uid):
             raise ValueError
     except (TypeError, ValueError, IndexError):
         raise MailError("Mailbox generation changed. Synchronize before editing.") from None
-    if uid not in session.flags([uid]):
+    flags = session.flags([uid]).get(uid)
+    if not flags or flags.get("is_deleted"):
         raise MailError("Message is no longer available. Synchronize before editing.")
     return str(uid)
 
@@ -37,3 +38,11 @@ def move(session, key, validity, uid, destination):
 def append_sent(session, key, raw):
     # APPEND to an explicitly selected sent folder, not a generic write command.
     _check(session.conn.append(mailbox_arg(key), "(\\Seen)", None, raw))
+
+
+def create_folder(session, key):
+    _check(session.conn.create(mailbox_arg(key)))
+
+
+def rename_folder(session, source, destination):
+    _check(session.conn.rename(mailbox_arg(source), mailbox_arg(destination)))

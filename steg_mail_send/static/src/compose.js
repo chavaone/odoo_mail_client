@@ -9,6 +9,7 @@ import { Dialog } from "@web/core/dialog/dialog";
 import { ConfirmationDialog } from "@web/core/confirmation_dialog/confirmation_dialog";
 import { _t } from "@web/core/l10n/translation";
 import { StegMailClient } from "@steg_mail/mail_client";
+import { RecipientField, splitRecipients, addressKey } from "@steg_mail_send/recipient";
 
 const MESSAGE = "steg.mail.message";
 const DRAFT = "steg.mail.outbox";
@@ -30,7 +31,7 @@ function readFile(file) {
 
 export class Compose extends Component {
     static template = "steg_mail_send.Compose";
-    static components = { Dialog, Wysiwyg };
+    static components = { Dialog, Wysiwyg, RecipientField };
     static props = { close: Function, accounts: Array, accountId: Number, mode: String,
         sourceId: { optional: true }, draftId: { optional: true }, onChanged: { type: Function, optional: true } };
 
@@ -97,13 +98,26 @@ export class Compose extends Component {
         await this.suggestTargets();
     }
 
-    changeTo(ev) {
-        this.state.data.to = ev.target.value;
+    changeRecipient(field, value) {
+        if (field !== "to") { this.state.data[field] = value; return; }
+        if (this.state.data.to === value) return;
+        this.state.data.to = value;
         this.state.targets = [];
         this.state.target = false;
         this.suggestVersion++;
         this.state.suggesting = false;
         this.suppressed = false;
+    }
+
+    get duplicateRecipients() {
+        const seen = new Set();
+        for (const key of ["to","cc","bcc"]) {
+            for (const address of new Set(splitRecipients(this.state.data[key] || "").map(addressKey).filter(Boolean))) {
+                if (seen.has(address)) return true;
+                seen.add(address);
+            }
+        }
+        return false;
     }
 
     async suggestTargets() {
@@ -173,6 +187,7 @@ export class Compose extends Component {
         this.state.error = "";
         ++this.suggestVersion;
         try {
+            if (queue && this.duplicateRecipients) { this.state.error = _t("Remove duplicate addresses across To, Cc and Bcc."); return; }
             if (schedule && !this.state.scheduledAt) { this.state.error = _t("Select a future date and time."); return; }
             this.state.data.body_html = this.currentHTML();
             this.state.data.body = "";

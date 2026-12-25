@@ -25,6 +25,11 @@
                         </group>
                         <group string="Synchronization">
                             <field name="imap_write_enabled"/>
+                            <field name="imap_folder_manage_enabled" invisible="not imap_write_enabled"/>
+                            <field name="imap_archive_folder_id" invisible="not imap_write_enabled"
+                                   domain="[('account_id','=',id),('present','=',True),('selectable','=',True),('is_inbox','=',False),('is_sent','=',False)]" options="{'no_create':True}"/>
+                            <field name="imap_trash_folder_id" invisible="not imap_write_enabled"
+                                   domain="[('account_id','=',id),('present','=',True),('selectable','=',True),('is_inbox','=',False),('is_sent','=',False)]" options="{'no_create':True}"/>
                             <field name="chatter_publish_sent"/>
                             <field name="chatter_import_sent"/>
                         </group>

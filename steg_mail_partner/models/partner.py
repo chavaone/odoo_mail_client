@@ -69,3 +69,69 @@ class ResPartner(models.Model):
                 "res_model": "steg.mail.message", "view_mode": "list,form",
                 "domain": self._steg_mail_history_domain(),
                 "context": {"search_default_available": 0}, "target": "current"}
+
+    @api.model
+    def _steg_mail_recipient_candidates(self, query, for_recipient=True):
+        """Normal ACLs and approved affiliation identifiers only, bounded queries."""
+        if not self.has_access("read") or not isinstance(query, str) or not 2 <= len(query.strip()) <= 200:
+            return []
+        query = query.strip()
+        self = self.with_context(active_test=for_recipient)
+        domain = [("active", "=", True)] if for_recipient else []
+        if for_recipient:
+            domain.append(("steg_mail_email_key", "!=", False))
+        matches = self.search(expression.AND([domain, expression.OR([
+            [("name", "ilike", query)], [("email", "ilike", query)]])]), order="name, id", limit=20)
+        profile_matches = {}
+        # Search only the explicitly selected identifier field from the profile.
+        profiles = self.env["steg.mail.partner.profile"].sudo().search([
+                ("active", "=", True), ("recipient_identifier_id", "!=", False)], limit=10)
+        searchable = []
+        for profile in profiles:
+            name = profile.model_id.model
+            identifier = profile.recipient_identifier_id.name
+            if name not in self.env:
+                continue
+            Model = self.env[name]
+            relation = profile.partner_field_id.name if name != "res.partner" else False
+            if not Model.has_access("read") or not Model.fields_get([identifier], attributes=["type"]).get(identifier):
+                continue
+            if relation and not Model.fields_get([relation], attributes=["type"]).get(relation):
+                continue
+            field = Model._fields[identifier]
+            if field.type not in ("integer", "char"):
+                continue
+            searchable.append((profile, Model, identifier, relation))
+            if field.type == "integer":
+                if not query.isascii() or not query.isdecimal() or len(query) > 10 or int(query) > 2147483647:
+                    continue
+                criterion = (identifier, "=", int(query))
+            elif field.type == "char":
+                criterion = (identifier, "ilike", query)
+            else:
+                continue
+            try:
+                records = Model.search([criterion], limit=20)
+                partner_ids = records.mapped(relation).ids if relation else records.ids
+                partners = self.search(expression.AND([domain, [("id", "in", partner_ids)]]), limit=20)
+                matches |= partners
+            except AccessError:
+                continue
+        matches = matches[:20]
+        # Batch read only the approved identifier, not the other profile fields.
+        for profile, Model, identifier, relation in searchable:
+            try:
+                records = Model.search([(relation or "id", "in", matches.ids)], limit=80)
+                for data in records.read([identifier] + ([relation] if relation else []), load=None):
+                    pid = data[relation] if relation else data["id"]
+                    if isinstance(pid, (list, tuple)):
+                        pid = pid[0]
+                    value = data[identifier]
+                    if pid in matches.ids and value not in (False, None, "", 0):
+                        profile_matches.setdefault(pid, []).append(
+                            {"label": profile.name, "identifier": str(value)[:100]})
+            except AccessError:
+                continue
+        return [{"id": partner.id, "name": partner.display_name,
+                 "email": partner.steg_mail_email_key or partner.email or "",
+                 "affiliations": profile_matches.get(partner.id, [])[:3]} for partner in matches]

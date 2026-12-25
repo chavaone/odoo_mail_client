@@ -124,6 +124,8 @@ def parse_list(data):
             "selectable": b"\\noselect" not in flags and b"\\nonexistent" not in flags,
             "is_inbox": raw.upper() == b"INBOX",
             "is_sent": b"\\sent" in flags,
+            "is_archive": b"\\archive" in flags, "is_trash": b"\\trash" in flags,
+            "is_special": bool(flags & {b"\\sent", b"\\archive", b"\\trash", b"\\drafts", b"\\junk", b"\\all", b"\\flagged"}),
         })
     return folders
 
@@ -275,6 +277,23 @@ class ReadOnlyIMAP:
             data = _check(self.conn.uid("SEARCH", None, "ALL"))
         return self._search_uids(data)
 
+    def search_range(self, low, high=None, since=None):
+        """Filter explicitly: IMAP n:* is a reversed range if n > highest UID."""
+        if low > 4294967295 or (high is not None and low > high):
+            return set()
+        args = ["UID", "%d:%s" % (max(1, low), high if high is not None else "*")]
+        if since:
+            args += ["SINCE", f"{since.day:02d}-{MONTHS[since.month-1]}-{since.year}"]
+        values = self._search_uids(_check(self.conn.uid("SEARCH", None, *args)))
+        return {uid for uid in values if uid >= low and (high is None or uid <= high)}
+
+    def search_exact(self, uids):
+        if not uids:
+            return set()
+        requested = set(uids)
+        seq = ",".join(map(str, sorted(requested)))
+        return self._search_uids(_check(self.conn.uid("SEARCH", None, "UID", seq))) & requested
+
     @staticmethod
     def _search_uids(data):
         try:
@@ -324,6 +343,21 @@ class ReadOnlyIMAP:
                     result[uid] = _flags(meta)
         return result
 
+    def attachment_hints(self, uids):
+        # Optional metadata only; no BODY fetch or Seen flag. Literal-bearing
+        # BODYSTRUCTURE responses remain unknown until the full MIME is read.
+        from .bodystructure import fetch_hint
+        if not uids:
+            return {}
+        requested = set(uids)
+        data = _check(self.conn.uid("FETCH", ",".join(map(str, sorted(requested))), "(UID BODYSTRUCTURE)"))
+        result = {}
+        for part in data:
+            parsed = fetch_hint(part)
+            if parsed and parsed[0] in requested:
+                result[parsed[0]] = parsed[1]
+        return result
+
     def fetch_raw(self, uid, max_bytes, expected_size=None):
         data = _check(self.conn.uid("FETCH", str(uid), f"(UID BODY.PEEK[]<0.{max_bytes+1}>)"))
         for meta, raw in fetch_literals(data):
@@ -337,3 +371,22 @@ class ReadOnlyIMAP:
 
     def preview(self, uid, max_bytes):
         return text_preview(self.fetch_raw(uid, max_bytes))
+
+
+def encode_name(name):
+    """RFC 3501 modified UTF-7; new names never interpolate raw commands."""
+    if not isinstance(name, str) or not name or any(ord(c) < 32 or ord(c) == 127 for c in name):
+        raise MailError("Unsupported IMAP folder name.")
+    parts, pending = [], []
+    def flush():
+        if pending:
+            parts.append(b"&" + base64.b64encode("".join(pending).encode("utf-16-be")).rstrip(b"=").replace(b"/", b",") + b"-")
+            pending.clear()
+    for c in name:
+        if 32 <= ord(c) <= 126:
+            flush()
+            parts.append(b"&-" if c == "&" else c.encode("ascii"))
+        else:
+            pending.append(c)
+    flush()
+    return b"".join(parts)
