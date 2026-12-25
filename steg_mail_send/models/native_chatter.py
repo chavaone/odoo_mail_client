@@ -8,7 +8,7 @@ from markupsafe import Markup
 from odoo import _, api, fields, models
 from odoo.addons.steg_mail.services import mime
 from odoo.addons.steg_mail_partner.models.address import partner_key
-from ..services import outgoing
+from ..services import outgoing, richtext
 
 _logger = logging.getLogger(__name__)
 
@@ -41,7 +41,7 @@ class Outbox(models.Model):
         if data.get("cc"):
             content += "<br/>%s: %s" % (html.escape(_("Cc")), html.escape(data["cc"]))
         content += "</p><p><strong>%s</strong></p><div>%s</div>" % (
-            html.escape(data.get("subject", "")), html.escape(data.get("body", "")).replace("\n", "<br/>"))
+            html.escape(data.get("subject", "")), richtext.sanitize(data["body_html"]) if data.get("body_html") else richtext.plain_to_html(data.get("body", "")))
         if files:
             content += "<p>%s: %s</p>" % (html.escape(_("Attachments in mailbox")), html.escape(files))
         # Direct mail.message creation is a historical entry, not message_post:
@@ -136,8 +136,15 @@ class NativeMail(models.Model):
                 continue
             total += len(raw_attachment)
             files.append({"name": mime.safe_filename(attachment.name, "attachment.bin"), "data": encoded})
+        content = str(native.body or "")
+        # Native chatter outgoing copy is a representation, never an exact
+        # transport MIME reconstruction. Keep safe formatting when it fits.
+        try:
+            safe_content = richtext.sanitize(content) if len(content) <= richtext.MAX_HTML else ""
+        except ValueError:
+            safe_content = ""
         data = {"to": ", ".join(addresses), "cc": "", "bcc": "", "subject": (self.subject or "")[:500].replace("\n", " ").replace("\r", " "),
-                "body": mime.extract_text(mime.inert_html(native.body or "")), "attachments": files}
+                "body": mime.extract_text(mime.inert_html(content)), "body_html": safe_content, "attachments": files}
         # This is the native chatter communication as a local sent-history copy,
         # not a reconstruction of notification wrappers or per-recipient SMTP MIME.
         raw, _sender, _recipients = outgoing.build(account.email, data, message_id=native.message_id or None)

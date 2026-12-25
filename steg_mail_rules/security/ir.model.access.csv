@@ -1,0 +1,4 @@
+id,name,model_id:id,group_id:id,perm_read,perm_write,perm_create,perm_unlink
+access_rule_admin,Mail rule admin,model_steg_mail_rule,steg_mail.group_steg_mail_admin,1,1,1,1
+access_rule_condition_admin,Mail rule condition admin,model_steg_mail_rule_condition,steg_mail.group_steg_mail_admin,1,1,1,1
+access_rule_job_admin,Mail rule execution read,model_steg_mail_rule_job,steg_mail.group_steg_mail_admin,1,0,0,0

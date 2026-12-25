@@ -6,7 +6,7 @@ from odoo.exceptions import AccessError, UserError
 
 from odoo.addons.steg_mail.services import imap_readonly as transport
 from odoo.addons.steg_mail_partner.models.address import partner_key
-from ..services import outgoing, imap_write
+from ..services import outgoing, imap_write, richtext
 
 
 class Client(models.Model):
@@ -64,8 +64,17 @@ class Client(models.Model):
             data["body"] = ("\n\n" + _("Original email") + ":\n" + (source.email_from or "") +
                             "\n" + (source.subject or "") + "\n" + quote)[:outgoing.MAX_BODY]
         signature = account.sudo().smtp_signature or ""
-        if signature:
+        rich_signature = account.sudo().smtp_signature_html or ""
+        if rich_signature:
+            try:
+                signature = richtext.to_plain(richtext.sanitize(str(rich_signature)))
+                data["body_html"] = "<p><br/></p>" + richtext.sanitize(str(rich_signature)) + richtext.plain_to_html(data["body"])
+            except ValueError:
+                raise UserError(_("The configured HTML signature is too large.")) from None
+        elif signature:
             data["body"] = ("\n\n" + signature + data["body"])[:outgoing.MAX_BODY]
+        if "body_html" not in data:
+            data["body_html"] = richtext.plain_to_html(data["body"])
         return {"data": data, "source_id": source.id or False, "mode": mode,
                 "targets": self.compose_targets(account_id, data["to"], source.id or False)}
 

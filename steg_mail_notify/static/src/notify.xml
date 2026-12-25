@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+    <t t-name="steg_mail_notify.Preferences">
+        <Dialog title="title" size="'md'">
+            <div t-if="state.error" class="alert alert-warning" t-esc="state.error"/>
+            <p class="text-muted">Select the mailboxes for which you want new email notifications. This setting affects only you.</p>
+            <div t-if="!state.rows.length" class="text-muted">No authorized mailboxes.</div>
+            <label t-foreach="state.rows" t-as="row" t-key="row.id" class="d-flex align-items-center gap-2 border-bottom py-2">
+                <i class="fa fa-inbox"/>
+                <div class="flex-grow-1"><strong t-esc="row.name"/><div class="small text-muted" t-esc="row.email"/></div>
+                <input type="checkbox" class="form-check-input" t-att-checked="row.enabled" t-att-disabled="state.busy" t-on-change="(ev) => this.toggle(row, ev)"/>
+            </label>
+            <t t-set-slot="footer"><button class="btn btn-secondary" t-on-click="props.close">Close</button></t>
+        </Dialog>
+    </t>
+    <t t-name="steg_mail_notify.Client" t-inherit="steg_mail.MailClient" t-inherit-mode="extension">
+        <xpath expr="//div[hasclass('steg-mail-brand')]" position="inside">
+            <button class="steg-mail-icon-button" t-on-click="openNotificationPreferences" title="Notification preferences" aria-label="Notification preferences"><i class="fa fa-bell-o"/></button>
+        </xpath>
+    </t>
+</templates>

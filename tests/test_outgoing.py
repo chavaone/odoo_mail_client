@@ -2,6 +2,8 @@
 import base64
 import importlib.util
 import pathlib
+import sys
+import types
 import smtplib
 import unittest
 from email import policy
@@ -9,7 +11,10 @@ from email.parser import BytesParser
 from unittest.mock import patch, MagicMock
 
 path = pathlib.Path(__file__).resolve().parents[1] / "steg_mail_send/services/outgoing.py"
-spec = importlib.util.spec_from_file_location("steg_outgoing", path)
+package = types.ModuleType("steg_send_test")
+package.__path__ = [str(path.parent)]
+sys.modules[package.__name__] = package
+spec = importlib.util.spec_from_file_location("steg_send_test.outgoing", path)
 outgoing = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(outgoing)
 

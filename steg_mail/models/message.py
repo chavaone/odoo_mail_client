@@ -1,9 +1,12 @@
+import logging
+
 from odoo import _, api, fields, models
 from odoo.exceptions import AccessError, UserError, ValidationError
 
 from ..services import imap_readonly as transport
 
 ADMIN = "steg_mail.group_steg_mail_admin"
+_logger = logging.getLogger(__name__)
 
 
 def uid_string(uid):
@@ -59,6 +62,7 @@ class MailFolder(models.Model):
         Message = self.env["steg.mail.message"].sudo()
         new_data = session.headers(uids)
         new_count = 0
+        arrivals = Location.browse()
         for uid, (metadata, flags) in new_data.items():
             existing = known.get(uid)
             if existing:
@@ -71,7 +75,34 @@ class MailFolder(models.Model):
                                 uidvalidity=validity, uid=uid_string(uid), remote_present=True))
             known[uid] = location
             new_count += 1
+            if (self.is_inbox and uid > int(self.baseline_uid or 0) and not flags.get("is_deleted")
+                    and not self._steg_is_reindexed_arrival(message)):
+                arrivals |= location
+        if arrivals:
+            try:
+                with self.env.cr.savepoint():
+                    self._steg_new_inbox_locations(arrivals)
+            except Exception:
+                # The mailbox index remains available even if an optional
+                # downstream automation fails. Do not retry unknown events.
+                _logger.warning("STEG Mail post-index event failed for account %s", self.account_id.id)
         return new_count, set(new_data)
+
+    def _steg_is_reindexed_arrival(self, message):
+        # Conservative suppression, NOT message deduplication: copied/moved
+        # messages already in this account must not trigger automations again.
+        domain = [("account_id", "=", self.account_id.id), ("id", "<", message.id)]
+        if message.message_id_header:
+            domain += [("message_id_header", "=", message.message_id_header), ("size_bytes", "=", message.size_bytes)]
+        elif message.header_sha256:
+            domain += [("header_sha256", "=", message.header_sha256), ("size_bytes", "=", message.size_bytes)]
+        else:
+            return False
+        return bool(self.env["steg.mail.message"].sudo().search_count(domain, limit=1))
+
+    def _steg_new_inbox_locations(self, locations):
+        """Extension hook, inside the indexing transaction, for genuinely new UIDs."""
+        return None
 
     def _sync_folder(self, session, since, batch):
         self.ensure_one()

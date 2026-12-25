@@ -3,6 +3,9 @@ import base64
 import os
 import uuid
 import logging
+from datetime import datetime, timezone
+
+import pytz
 
 from odoo import _, api, fields, models
 from odoo.exceptions import AccessError, UserError
@@ -31,6 +34,8 @@ class Outbox(models.Model):
         ("sent", "Sent"), ("partial", "Partially accepted"), ("failed", "Failed"),
         ("uncertain", "Delivery uncertain"), ("cancelled", "Cancelled"),
     ], default="draft", required=True, index=True)
+    scheduled_at = fields.Datetime(index=True, copy=False)
+    revision = fields.Integer(default=0, copy=False)
     raw = fields.Binary(attachment=False)
     envelope_from = fields.Char()
     envelope_to = fields.Json()
@@ -70,7 +75,31 @@ class Outbox(models.Model):
         return policy, doc
 
     @api.model
-    def draft_save(self, account_id, token, data, mode="new", source_id=False, target=None, queue=False):
+    def _schedule_utc(self, value):
+        if value in (None, False, ""):
+            return False
+        if not isinstance(value, str) or len(value) != 16:
+            raise UserError(_("Invalid local date and time."))
+        try:
+            local = datetime.strptime(value, "%Y-%m-%dT%H:%M")
+            tz = pytz.timezone(self.env.user.tz or "UTC")
+            utc = tz.localize(local, is_dst=None).astimezone(pytz.UTC).replace(tzinfo=None)
+        except (ValueError, pytz.UnknownTimeZoneError, pytz.AmbiguousTimeError, pytz.NonExistentTimeError):
+            raise UserError(_("Invalid or ambiguous local time. Choose another time.")) from None
+        if utc <= fields.Datetime.now():
+            raise UserError(_("Choose a future scheduled time."))
+        return utc
+
+    @api.model
+    def _schedule_local(self, value):
+        if not value:
+            return ""
+        tz = pytz.timezone(self.env.user.tz or "UTC")
+        return pytz.UTC.localize(value).astimezone(tz).strftime("%Y-%m-%dT%H:%M")
+
+    @api.model
+    def draft_save(self, account_id, token, data, mode="new", source_id=False, target=None, queue=False,
+                   scheduled_at=False, expected_revision=False):
         account = self._account(account_id)
         if not isinstance(token, str):
             raise UserError(_("Invalid draft token."))
@@ -95,6 +124,9 @@ class Outbox(models.Model):
         self._target(account, model, rid)
         if queue and os.environ.get("STEG_MAIL_ALLOWED_DB") != self.env.cr.dbname:
             raise UserError(_("Sending is disabled in this database."))
+        if scheduled_at and not queue:
+            raise UserError(_("A scheduled time requires queueing the email."))
+        schedule = self._schedule_utc(scheduled_at)
         try:
             values = outgoing.normalized(data, require_recipient=queue)
         except outgoing.ComposeError as exc:
@@ -105,48 +137,64 @@ class Outbox(models.Model):
         record = self.sudo().search([("owner_id", "=", self.env.uid), ("token", "=", token)], limit=1)
         if record and record.account_id.id != account_id:
             raise UserError(_("This draft belongs to another mailbox."))
-        if record and record.state != "draft":
-            # Safe response to a retry after the first request committed.
-            return {"id": record.id, "state": record.state}
+        if record:
+            # Race with the SMTP claimant: serialize the state check and never
+            # overwrite a claimed or due message, even if a dialog is still open.
+            self.env.cr.execute("SELECT id FROM steg_mail_outbox WHERE id = %s FOR UPDATE", (record.id,))
+            record.invalidate_recordset(["state", "scheduled_at", "revision"])
+            if expected_revision is not False and (type(expected_revision) is not int or expected_revision != record.revision):
+                raise UserError(_("This draft changed. Reopen it from the outbox."))
+            editable_scheduled = (record.state == "queued" and record.scheduled_at
+                                  and record.scheduled_at > fields.Datetime.now() and expected_revision is not False)
+            if record.state != "draft" and not editable_scheduled:
+                if expected_revision is not False:
+                    raise UserError(_("This email is already due or claimed and cannot be changed."))
+                return {"id": record.id, "state": record.state, "revision": record.revision}
+        elif expected_revision is not False:
+            raise UserError(_("Draft unavailable."))
         vals = {"account_id": account.id, "owner_id": self.env.uid, "token": token,
                 "mode": mode, "source_id": source.id or False, "data": values,
-                "document_model": model, "document_id": rid}
+                "document_model": model, "document_id": rid, "state": "draft", "scheduled_at": False,
+                "raw": False, "envelope_from": False, "envelope_to": False, "revision": (record.revision + 1 if record else 1)}
         if queue:
             refs, reply = [], None
             if mode in ("reply", "reply_all"):
                 refs = mime.thread_tokens(source.references_header, source.in_reply_to, source.message_id_header)
                 reply = (mime.thread_tokens(source.message_id_header) or [None])[0]
             try:
-                raw, sender, recipients = outgoing.build(account.email, values, references=refs, in_reply_to=reply)
+                raw, sender, recipients = outgoing.build(account.email, values, references=refs, in_reply_to=reply,
+                                                           send_date=schedule.replace(tzinfo=timezone.utc) if schedule else None)
                 if len(raw) > 8 * 1024 * 1024:
                     raise outgoing.ComposeError("Encoded mail exceeds 8 MB.")
             except outgoing.ComposeError as exc:
                 raise UserError(str(exc)) from None
-            vals.update(state="queued", raw=base64.b64encode(raw), envelope_from=sender, envelope_to=recipients)
+            vals.update(state="queued", scheduled_at=schedule, raw=base64.b64encode(raw), envelope_from=sender, envelope_to=recipients)
         if record:
             record.write(vals)
         else:
             record = self.sudo().create(vals)
-        return {"id": record.id, "state": record.state}
+        return {"id": record.id, "state": record.state, "revision": record.revision}
 
     @api.model
     def draft_list(self):
         accounts = self.env["steg.mail.message"]._client_editable_accounts()
         records = self.sudo().search([("owner_id", "=", self.env.uid), ("account_id", "in", accounts.ids)], limit=100)
         return [{"id": r.id, "account": r.account_id.name, "subject": (r.data or {}).get("subject") or _("(No subject)"),
-                 "state": r.state, "diagnostic": r.diagnostic or "", "history": r.history_status or "",
+                 "state": "scheduled" if r.state == "queued" and r.scheduled_at and r.scheduled_at > fields.Datetime.now() else r.state,
+                 "scheduled_at": self._schedule_local(r.scheduled_at), "diagnostic": r.diagnostic or "", "history": r.history_status or "",
                  "message_id": r.sent_message_id.id or False} for r in records]
 
     @api.model
     def draft_read(self, draft_id):
         row = self._owned(draft_id)
-        if row.state != "draft":
-            raise UserError(_("Only drafts can be edited."))
+        if row.state != "draft" and not (row.state == "queued" and row.scheduled_at and row.scheduled_at > fields.Datetime.now()):
+            raise UserError(_("Only drafts and future scheduled emails can be edited."))
         if row.source_id:
             self.env["steg.mail.message"]._client_record(row.source_id.id)
         target = self._target(row.account_id, row.document_model, row.document_id)
         return {"account_id": row.account_id.id, "token": row.token, "data": row.data, "mode": row.mode,
-                "source_id": row.source_id.id or False,
+                "source_id": row.source_id.id or False, "scheduled_at": self._schedule_local(row.scheduled_at),
+                "revision": row.revision,
                 "target": {"model": target[1]._name, "id": target[1].id,
                            "name": target[1].display_name} if target else False}
 
@@ -154,10 +202,10 @@ class Outbox(models.Model):
     def draft_cancel(self, draft_id):
         row = self._owned(draft_id)
         self.env.cr.execute("SELECT id FROM steg_mail_outbox WHERE id = %s FOR UPDATE", (row.id,))
-        row.invalidate_recordset(["state"])
+        row.invalidate_recordset(["state", "scheduled_at", "revision"])
         if row.state not in ("draft", "queued"):
             raise UserError(_("Only drafts and queued mail can be cancelled."))
-        row.write({"state": "cancelled"})
+        row.write({"state": "cancelled", "revision": row.revision + 1})
         return True
 
     @api.model
@@ -166,7 +214,7 @@ class Outbox(models.Model):
         # ambiguous, the item remains 'sending'/'uncertain' and is NEVER retried.
         if os.environ.get("STEG_MAIL_ALLOWED_DB") != self.env.cr.dbname:
             return
-        self.env.cr.execute("SELECT id FROM steg_mail_outbox WHERE state='queued' ORDER BY id FOR UPDATE SKIP LOCKED LIMIT 1")
+        self.env.cr.execute("SELECT id FROM steg_mail_outbox WHERE state='queued' AND (scheduled_at IS NULL OR scheduled_at <= (now() AT TIME ZONE 'UTC')) ORDER BY COALESCE(scheduled_at, create_date), id FOR UPDATE SKIP LOCKED LIMIT 1")
         item = self.env.cr.fetchone()
         if not item:
             return

@@ -8,6 +8,8 @@ from email import policy
 from email.message import EmailMessage
 from email.utils import format_datetime, getaddresses, make_msgid
 
+from . import richtext
+
 MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024
 MAX_BODY = 120000
 ADDRESS = re.compile(r"^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9.-]+$")
@@ -58,6 +60,15 @@ def normalized(data, require_recipient=False):
     if "\r" in subject or "\n" in subject:
         raise ComposeError("Invalid subject.")
     body = string("body", MAX_BODY)
+    body_html = ""
+    if data.get("body_html") not in (None, ""):
+        try:
+            body_html = richtext.sanitize(data["body_html"])
+        except (ValueError, TypeError) as exc:
+            raise ComposeError(str(exc)) from None
+        body = richtext.to_plain(body_html)
+        if len(body) > MAX_BODY:
+            raise ComposeError("Plain alternative is too large.")
     attachments, size = [], 0
     files = data.get("attachments", [])
     if not isinstance(files, list) or len(files) > 10:
@@ -79,10 +90,10 @@ def normalized(data, require_recipient=False):
             raise ComposeError("Total attachments exceed 5 MB.")
         attachments.append({"name": name, "data": base64.b64encode(raw).decode("ascii")})
     return {"to": ", ".join(to), "cc": ", ".join(cc), "bcc": ", ".join(bcc),
-            "subject": subject, "body": body, "attachments": attachments}
+            "subject": subject, "body": body, "body_html": body_html, "attachments": attachments}
 
 
-def build(sender, data, message_id=None, references=(), in_reply_to=None):
+def build(sender, data, message_id=None, references=(), in_reply_to=None, send_date=None):
     data = normalized(data, require_recipient=True)
     source = addresses(sender, required=True)
     if len(source) != 1:
@@ -96,7 +107,7 @@ def build(sender, data, message_id=None, references=(), in_reply_to=None):
     if data["cc"]:
         msg["Cc"] = data["cc"]
     msg["Subject"] = data["subject"]
-    msg["Date"] = format_datetime(datetime.now(timezone.utc))
+    msg["Date"] = format_datetime(send_date or datetime.now(timezone.utc))
     msg["Message-ID"] = message_id or make_msgid(domain=source[0].split("@")[1])
     safe_ids = re.compile(r"^<[^<>\x00-\x20\x7f]+>$")
     ids = [r for r in references if isinstance(r, str) and len(r) <= 512 and safe_ids.fullmatch(r)][-30:]
@@ -105,6 +116,8 @@ def build(sender, data, message_id=None, references=(), in_reply_to=None):
     if in_reply_to and safe_ids.fullmatch(in_reply_to) and len(in_reply_to) <= 512:
         msg["In-Reply-To"] = in_reply_to
     msg.set_content(data["body"])
+    if data["body_html"]:
+        msg.add_alternative(data["body_html"], subtype="html")
     for item in data["attachments"]:
         msg.add_attachment(base64.b64decode(item["data"]), maintype="application", subtype="octet-stream",
                            filename=item["name"])

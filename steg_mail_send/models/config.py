@@ -17,6 +17,7 @@ class Account(models.Model):
     smtp_login = fields.Char(groups=ADMIN)
     smtp_secret_env = fields.Char(groups=ADMIN)
     smtp_signature = fields.Text(groups=ADMIN, help="Optional plain text signature for new email and replies.")
+    smtp_signature_html = fields.Html(groups=ADMIN, sanitize=True, help="Optional formatted signature; takes precedence over the plain signature.")
     smtp_sent_mode = fields.Selection([("local", "Local copy / provider saves Sent"),
                                        ("append", "Append to specific IMAP Sent folder")],
                                       default="local", required=True, groups=ADMIN)

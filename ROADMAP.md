@@ -30,10 +30,20 @@
 - Capturar los envíos nativos confirmados de Odoo a Enviados del cliente por identidad From y política de cuenta/modelo. No enviar desde el addon a través del chatter y no interceptar notificaciones automáticas ni Mail Marketing.
 - Copias locales de enviados y APPEND opt-in para el cliente; el historial de envíos nativos de Odoo es una representación local, no una copia exacta del MIME de transporte. Sin borrado definitivo ni reintentos de entrega incierta.
 
-## V0.5: colaboración y plantillas
-- steg_mail_collaboration: estados de conversación, etiquetas y notas internas. No asignaciones ni actividades en alcance inicial.
-- steg_mail_template: plantillas personales, por buzón y compartidas; variables con permisos; firmas.
+## V0.5 (18.0.0.5.0): redacción avanzada y automatización (implementado para pruebas)
+- Actualización de `steg_mail_send`: editor HTML Odoo 18, sanitización, MIME texto/HTML, firma HTML opcional, programación UTC con zona horaria, revisión y cancelación de envíos futuros.
+- `steg_mail_template`: plantillas personales, por buzón y compartidas, categorías, variables restringidas de contacto/usuario/cuenta y afiliación mediante perfiles. Previsualización, inserción y gestión desde compositor.
+- `steg_mail_rules`: reglas por buzón, AND/OR, prioridades, simulación, flags y movimiento IMAP, cola durable, auditoría de ejecuciones y control de permisos del propietario.
+- `steg_mail_notify`: preferencias personales opt-in, avisos globales dentro de Odoo tras sincronización, Odoo bus con cola privada y comprobación de permisos.
+- Sin acciones destructivas irreversibles ni reintentos de movimientos/envíos inciertos. No se ejecutan reglas sobre el histórico inicial.
+
+## V0.6: colaboración
+- Estados de conversación, etiquetas, notas internas propias del cliente y responsables si se decide incluirlos.
 - Mantener notas fuera de toda respuesta externa y de los seguimientos generales.
+
+## V0.7: productividad e integraciones
+- Mejoras de búsqueda, filtros favoritos, acciones masivas y otras integraciones que se prioricen.
+- Guardado automático de borradores y mejoras de experiencia.
 
 ## V1.0: estabilización
 - Pruebas reales con proveedor de correo de STEG, concurrencia, rendimiento y recuperación de errores.
@@ -41,4 +51,4 @@
 - Revisión de permisos de documentos, adjuntos, búzones y chatter, y del entorno de pruebas.
 - Documentación de despliegue, copia de seguridad, retención y desconexión.
 
-La v0.4 incorpora `steg_mail_send` para envío, escritura IMAP configurable y sincronización de envíos con el chatter habitual, sin usar el chatter como compositor del cliente. Queda pendiente instalar y validar las versiones dentro de Odoo 18 y con un proveedor IMAP real.
+La v0.5 añade editor HTML, plantillas, programación, reglas y notificaciones sin alterar el principio de un compositor independiente y un historial compartido con el chatter. Queda pendiente instalar y validar las versiones dentro de Odoo 18 y con un proveedor IMAP real.

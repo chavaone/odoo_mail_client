@@ -23,7 +23,9 @@
                 <label class="d-flex gap-2 align-items-center"><span class="text-muted" style="min-width:70px">Subject</span>
                     <input class="form-control" t-model="state.data.subject" maxlength="500"/>
                 </label>
-                <textarea class="form-control" rows="12" maxlength="120000" t-model="state.data.body" aria-label="Message body" placeholder="Write your email..."/>
+                <div class="border rounded">
+                    <Wysiwyg t-key="state.editorKey" config="richConfig" toolbar="true" contentClass="'p-3'" style="'min-height: 220px;'" onLoad.bind="onEditorLoad"/>
+                </div>
                 <div class="d-flex flex-wrap gap-2 align-items-center">
                     <label class="btn btn-outline-secondary btn-sm mb-0"><i class="fa fa-paperclip"/> Attach files
                         <input type="file" multiple="multiple" class="d-none" t-on-change="addFiles" t-att-disabled="state.busy"/>
@@ -52,10 +54,20 @@
                         <button class="btn btn-sm btn-outline-primary" t-on-click="() => this.chooseTarget(target)">Select</button>
                     </div>
                 </div>
+                <div t-if="state.showSchedule" class="border rounded p-3">
+                    <label class="form-label fw-semibold">Schedule delivery</label>
+                    <input type="datetime-local" class="form-control" t-model="state.scheduledAt"/>
+                    <div class="small text-muted">Local time (<t t-esc="timezone"/>). A due email cannot be edited once claimed.</div>
+                </div>
             </div>
             <div t-elif="state.busy" class="text-muted"><i class="fa fa-spinner fa-spin"/> Loading...</div>
             <t t-set-slot="footer">
-                <button class="btn btn-primary" t-att-disabled="state.busy or state.suggesting or !state.initialized" t-on-click="() => this.save(true)"><i class="fa fa-paper-plane"/> Send</button>
+                <button class="btn btn-primary" t-att-disabled="state.busy or state.suggesting or !state.initialized" t-on-click="() => this.save(true, state.showSchedule)">
+                    <i class="fa fa-paper-plane"/> <t t-if="state.showSchedule">Schedule</t><t t-else="">Send now</t>
+                </button>
+                <button class="btn btn-outline-primary" t-att-disabled="state.busy or !state.initialized" t-on-click="toggleSchedule">
+                    <i class="fa fa-clock-o"/> <t t-if="state.showSchedule">Send now instead</t><t t-else="">Schedule email</t>
+                </button>
                 <button class="btn btn-secondary" t-att-disabled="state.busy or state.suggesting or !state.initialized" t-on-click="() => this.save(false)">Save draft</button>
                 <button class="btn btn-outline-secondary" t-on-click="props.close" t-att-disabled="state.busy">Close</button>
             </t>
@@ -65,16 +77,20 @@
         <Dialog title="'Drafts and outbox'" size="'lg'">
             <div t-if="state.error" class="alert alert-warning" t-esc="state.error"/>
             <button class="btn btn-sm btn-outline-secondary mb-2" t-on-click="reload" t-att-disabled="state.busy"><i class="fa fa-refresh"/> Refresh</button>
-            <div t-if="!state.rows.length and !state.busy" class="text-muted">No drafts or outgoing email.</div>
-            <div t-foreach="state.rows" t-as="row" t-key="row.id" class="border-bottom py-2">
+            <select class="form-select form-select-sm mb-2" t-model="state.filter" aria-label="Outbox filter">
+                <option value="all">All outgoing mail</option><option value="draft">Drafts</option><option value="scheduled">Scheduled</option><option value="queued">Queued</option>
+            </select>
+            <div t-if="!filteredRows.length and !state.busy" class="text-muted">No drafts or outgoing email.</div>
+            <div t-foreach="filteredRows" t-as="row" t-key="row.id" class="border-bottom py-2">
                 <div class="d-flex align-items-center gap-2">
                     <span class="fw-semibold flex-grow-1" t-esc="row.subject"/>
                     <span class="badge text-bg-light" t-esc="label(row.state)"/>
-                    <button t-if="row.state === 'draft'" class="btn btn-sm btn-outline-primary" t-on-click="() => this.edit(row.id)">Edit</button>
-                    <button t-if="row.state === 'draft' or row.state === 'queued'" class="btn btn-sm btn-outline-secondary" t-on-click="() => this.cancel(row.id)">Cancel</button>
+                    <button t-if="row.state === 'draft' or row.state === 'scheduled'" class="btn btn-sm btn-outline-primary" t-on-click="() => this.edit(row.id)">Edit</button>
+                    <button t-if="row.state === 'draft' or row.state === 'queued' or row.state === 'scheduled'" class="btn btn-sm btn-outline-secondary" t-on-click="() => this.cancel(row.id)">Cancel</button>
                     <button t-if="row.message_id" class="btn btn-sm btn-outline-primary" t-on-click="() => this.openMessage(row.message_id)">Open</button>
                 </div>
                 <div class="small text-muted" t-esc="row.account"/>
+                <div t-if="row.scheduled_at" class="small text-muted"><i class="fa fa-clock-o"/> <t t-esc="row.scheduled_at.replace('T', ' ')"/></div>
                 <div t-if="row.diagnostic" class="small text-warning" t-esc="row.diagnostic"/>
                 <div t-if="row.history" class="small text-warning" t-esc="row.history"/>
             </div>

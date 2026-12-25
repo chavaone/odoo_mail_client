@@ -1,10 +1,10 @@
 # STEG Mail / Odoo Mail Client
 
-Aplicación de correo para Odoo 18 Community. **v0.4 de pruebas (18.0.0.4.0)**.
+Aplicación de correo para Odoo 18 Community. **v0.5 de pruebas (18.0.0.5.0)**.
 Consulte [ROADMAP.md](ROADMAP.md) para el plan, incluida la integración con chatter.
 Licencia AGPL-3.0.
 
-## Qué hace el núcleo (v0.1–v0.4)
+## Qué hace el núcleo (v0.1–v0.5)
 
 - Cliente OWL de tres paneles integrado en el backend de Odoo, con navegación adaptativa a pantallas estrechas.
 - Bandeja de entrada unificada, lista de cuentas y carpetas/subcarpetas, enviados, no leídos y destacados, indexación y paginación.
@@ -15,6 +15,67 @@ Licencia AGPL-3.0.
 - Reconciliación de mensajes por huella SHA-256 del mensaje RFC completo al consultarlo. Las ubicaciones IMAP se conservan; las referencias antiguas siguen resolviendo al mensaje canónico. No fusiona por Message-ID ni entre cuentas.
 - Cuentas IMAP con TLS verificado (TLS implícito o STARTTLS), autorización explícita por cuenta, registro de sincronización, caché configurable.
 - El núcleo sin el addon de envío sigue siendo **de solo lectura respecto a IMAP**. El addon opcional v0.4 activa SMTP y operaciones IMAP explícitas por cuenta.
+
+## Novedades de v0.5: redacción avanzada y automatización
+
+Versiones 18.0.0.5.0. Actualizar los cuatro módulos anteriores e instalar los tres addons opcionales:
+
+| Addon | Funciones |
+| --- | --- |
+| `steg_mail_send` (actualización) | Editor HTML nativo de Odoo 18, firma HTML opcional, mensajes multipart/alternative y envío programado |
+| `steg_mail_template` | Plantillas personales, de buzón y compartidas, categorías, variables y previsualización |
+| `steg_mail_rules` | Reglas de entrada por cuenta, condiciones AND/OR, simulación y registro de ejecuciones |
+| `steg_mail_notify` | Preferencias personales, avisos dentro de Odoo y acceso al buzón |
+
+### Editor HTML, firmas, borradores y programación
+
+- El compositor utiliza el editor Wysiwyg de Odoo 18 (`html_editor`), con formato de texto, listas, tablas y enlaces. El servidor aplica una lista blanca HTML y CSS acotada; no conserva scripts, imágenes embebidas/remotas, formularios ni estilos arbitrarios. Los enlaces HTTP(S) y mailto admitidos se conservan en el mensaje enviado; el lector de correos sigue usando HTML inerte. El MIME incluye texto plano y HTML, con adjuntos sujetos a los límites de v0.4. El contenido seleccionado para el chatter nativo conserva el HTML seguro.
+- En la cuenta se puede configurar una firma HTML opcional que prevalece sobre la firma de texto plano.
+- En el compositor, pulsar Schedule email, seleccionar fecha y hora y confirmar Schedule. Se interpreta en la zona horaria configurada en el usuario de Odoo, se guarda en UTC y se rechazan fechas pasadas y horas ambiguas/inexistentes por el cambio horario.
+- En Drafts and outbox, seleccionar Scheduled para editar, reprogramar, volver a borrador o cancelar un mensaje futuro. La cola utiliza revisión y bloqueo de registro para evitar modificar correos ya reclamados o vencidos. La cola existente sólo reclama mensajes que ya están vencidos o son inmediatos.
+- El cron de salida sigue siendo el de v0.4 (requiere estar activo). El minuto exacto no es una garantía: la cola procesa un correo por ejecución y está sujeta al acceso al buzón, a la autorización de base de datos y a la configuración SMTP. Envíos inciertos no se reintentan automáticamente.
+
+### Plantillas de respuesta
+
+Desde el compositor pulsar Templates. Se pueden crear, editar, borrar, buscar y previsualizar plantillas, guardar el mensaje actual como plantilla o insertar una plantilla por delante del contenido ya redactado (conserva respuesta citada y firma). El asunto de una respuesta existente no se sobrescribe.
+
+- Personal: sólo el autor puede ver y editar.
+- Mailbox: miembros Editor/Manager autorizados para enviar desde ese buzón pueden utilizar y editar.
+- Shared: cualquier usuario autorizado para enviar puede utilizar; sólo administradores de correo pueden crear/modificar/borrar.
+- Variables fijas: `{{ contacto.nombre }}`, `{{ contacto.email }}`, `{{ usuario.nombre }}`, `{{ usuario.email }}`, `{{ cuenta.nombre }}`, `{{ cuenta.email }}`.
+- Variables de afiliación: `{{ afiliado.<nombre_tecnico> }}` para campos aprobados, legibles y no ambiguos de los perfiles de v0.3. Existe alias `{{ afiliado.numero }}` si hay campo `numero_afiliado` y `{{ afiliado.sede }}` si existe `sede_id` (o campo de ese nombre). El diálogo muestra los disponibles para el destinatario. No depende de nombres técnicos inventados. Contacto y afiliación requieren un único To reconocido por dirección exacta. La previsualización avisa de variables sin resolver y bloquea la inserción hasta resolverlas. Los valores se escapan para HTML; no se evalúa código ni se permiten variables en atributos HTML. Si se cambia el destinatario después de insertar la plantilla, revisar el contenido: la plantilla ya está expandida como texto editable.
+- Las plantillas son independientes de `mail.template` de Odoo; no alteran Mail Marketing ni el compositor nativo del chatter.
+
+### Reglas automáticas
+
+1. En Mail > Configuration > Mail accounts habilitar Allow IMAP read/star flags and moves y Enable automatic inbox rules. Deshabilitadas por defecto.
+2. En Mail > Configuration > Automatic rules, crear una regla inactiva para esa cuenta. El propietario debe ser administrador de correo **y** Editor/Manager del buzón; la autorización se vuelve a revisar al ejecutar. Otro administrador puede desactivarla, no editarla en nombre del propietario.
+3. Elegir prioridad, todas/cualquiera (AND/OR), condiciones por remitente/dominio/To/CC/asunto, contacto único reconocido (Equals yes/no) o campo aprobado de perfil de afiliación. En el caso de afiliación, seleccionar perfil y campo aprobado, y comparar con su valor visible (por ejemplo, estado de afiliación); no se presupone que todo contacto sea afiliado.
+4. Seleccionar acciones: marcar leído/no leído, destacar/quitar destacado, mover a una carpeta distinta de INBOX de la misma cuenta o detener reglas. Sin borrado definitivo, respuestas automáticas ni etiquetas locales. Si coinciden varias reglas, se aplican por orden y la primera que mueva es terminal para el UID; las últimas flags encontradas antes de detenerse prevalecen.
+5. Simular sobre los últimos 100 correos de INBOX indexados (se abre el listado de coincidencias, sin escritura). Activar después si el resultado es correcto. El cron **STEG Mail: process new Inbox rules** procesa los trabajos encolados; es local hasta ejecutar una acción IMAP explícita.
+6. Consultar Rule execution history. Los trabajos se reclaman antes de ejecutar cambios remotos, validan UID y UIDVALIDITY y no repiten automáticamente movimientos inciertos. El proveedor debe soportar UID MOVE; no se hace COPY + DELETE. No se reprocesa el histórico al activar reglas.
+
+### Notificaciones de nuevos mensajes
+
+- Pulsar el icono de campana junto al encabezado del cliente y seleccionar los buzones de interés. La preferencia es personal y está desactivada por defecto.
+- Los avisos salen dentro de cualquier aplicación de Odoo, agrupados por buzón. En el evento bus no viajan nombres de remitentes, asuntos ni datos de afiliación; el cliente consulta el número de avisos de buzones autorizados en servidor. El botón Open mailbox abre los mensajes de la cuenta (incluye los movidos por reglas).
+- Se utiliza Odoo bus y una cola privada consumible una sola vez por usuario, con consulta de respaldo cada minuto. El aviso depende de la sincronización IMAP existente, no es IMAP IDLE ni una notificación push del móvil. Las notificaciones sobre mensajes sin leer de las últimas 24 horas se pueden recoger aunque se haya perdido la conexión; se elimina el registro de avisos después de 2 días.
+- Reglas y avisos se disparan sobre UIDs nuevos de INBOX posteriores a la referencia de sincronización, no sobre importación histórica ni cambio de UIDVALIDITY. Se suprimen conservadoramente reindexaciones con el mismo Message-ID y tamaño (o huella de cabecera y tamaño) dentro del buzón. Esto evita muchas duplicaciones de movimientos ya indexados, pero no distingue de forma perfecta un UID nuevo movido desde una carpeta que nunca se indexó y puede omitir avisos si un remitente reutiliza identificadores. No se fusiona el contenido de mensajes por este criterio.
+
+### Actualizar desde v0.4
+
+1. Respaldar la base de pruebas y actualizar el repositorio en `addons_path`; reiniciar Odoo.
+2. Actualizar `steg_mail,steg_mail_partner,steg_mail_chatter,steg_mail_send` (este último incorpora dependencia estándar `html_editor`).
+3. Actualizar lista de Apps, quitar el filtro Apps e instalar `steg_mail_template,steg_mail_rules,steg_mail_notify`.
+4. Recargar navegador. Verificar editor HTML, plantillas, programación, reglas simuladas y avisos con dos usuarios antes de producción.
+5. Mantener el cron SMTP activo si se desea enviar; revisar cron IMAP. Activar reglas por cuenta explícitamente y configurar las preferencias personales. Mantener la protección de `STEG_MAIL_ALLOWED_DB`/secretos de v0.4.
+
+```bash
+odoo -d odoo_test_mail --addons-path=/path/odoo/addons,/path/this/repository -u steg_mail,steg_mail_partner,steg_mail_chatter,steg_mail_send --stop-after-init
+odoo -d odoo_test_mail --addons-path=/path/odoo/addons,/path/this/repository -i steg_mail_template,steg_mail_rules,steg_mail_notify --stop-after-init
+```
+
+Siguen pendientes los estados colaborativos, etiquetas, notas internas, responsables, guardado automático y búsqueda avanzada. No se ha comprobado el editor, los assets OWL, el bus ni la ejecución real de las reglas en una instancia Odoo 18 desde este entorno.
 
 ## Novedades de v0.4: envío y chatter bidireccional
 
@@ -117,9 +178,9 @@ La variable `STEG_MAIL_ALLOWED_DB` es un permiso externo a la base: sin coincide
 Las cuentas archivadas no sincronizan. Las cabeceras históricas se conservan aunque el mensaje desaparezca; no hay borrado automático de esas cabeceras. Las vistas previas caducan según el parámetro de la cuenta; los logs caducan a los 90 días. Los superusuarios técnicos siguen siendo privilegiados.
 La autorización del cliente se restringe a la pertenencia explícita, incluso para el administrador de cuentas.
 
-## Límites de la v0.4
+## Límites de la v0.5
 
-- No incorpora todavía estados de colaboración, etiquetas, notas internas propias del cliente ni plantillas. El compositor v0.4 utiliza texto plano. No envía desde el chatter del addon ni modifica la operativa nativa de envío de Odoo.
+- No incorpora todavía estados de colaboración, etiquetas, notas internas propias del cliente ni asignaciones. No envía desde el chatter del addon ni modifica la operativa nativa de envío de Odoo.
 - El inventario UID de cada carpeta se consulta completo y las cabeceras/flags se actualizan por lotes. No es tiempo real. La bandeja unificada solo incluye carpetas identificadas como INBOX; Enviados solo las anunciadas por el servidor con el atributo especial Sent. Las demás siguen navegables individualmente.
 - Leer en Odoo por sí solo no cambia la bandera IMAP. Se puede marcar explícitamente leído/no leído desde el cliente si se habilitó escritura en la cuenta.
 - La búsqueda remota se limita a una carpeta concreta y a 100 resultados. Algunos proveedores no admiten CHARSET UTF-8 en SEARCH.
@@ -131,17 +192,19 @@ La autorización del cliente se restringe a la pertenencia explícita, incluso p
 
 ## Validación
 
-Pruebas del transporte, MIME, identificación de direcciones, SMTP y comandos IMAP (solo biblioteca estándar Python):
+Pruebas del transporte, MIME, identificación de direcciones, SMTP, comandos IMAP, HTML, renderizado de variables y reglas (solo biblioteca estándar Python):
 ```bash
 python3 -m unittest discover -s tests -v
 ```
 
 Pruebas ORM/ACL preparadas para Odoo (requieren instalación real y base de datos de pruebas):
 ```bash
-odoo -d odoo_test_mail --addons-path=/path/odoo/addons,/path/this/repository -i steg_mail,steg_mail_partner,steg_mail_chatter,steg_mail_send --test-enable --test-tags /steg_mail,/steg_mail_partner,/steg_mail_chatter,/steg_mail_send --stop-after-init
+odoo -d odoo_test_mail --addons-path=/path/odoo/addons,/path/this/repository -i steg_mail,steg_mail_partner,steg_mail_chatter,steg_mail_send,steg_mail_template,steg_mail_rules,steg_mail_notify --test-enable --test-tags /steg_mail,/steg_mail_partner,/steg_mail_chatter,/steg_mail_send,/steg_mail_template,/steg_mail_rules,/steg_mail_notify --stop-after-init
 ```
 Adaptar el comando y las rutas a la instalación. Ejecutar sin los secretos habilitados. Comprobar especialmente el arranque de assets OWL, actualización desde v0.1, acceso por buzón, adjuntos, agrupación, búsqueda remota y sincronización con un buzón dedicado antes de producción.
 
 En v0.3 se añaden casos ORM de historial por contacto, direcciones duplicadas, referencias de chatter, respuestas indexadas futuras y revocación del acceso. Estas pruebas requieren Odoo 18; no se han ejecutado en el entorno de desarrollo. Comprobar manualmente los assets, perfiles reales de afiliación y el diálogo del chatter antes de producción.
 
 Para v0.4 también se prepararon pruebas ORM de la entrada nativa del chatter sin doble envío, de la privacidad del CCO, de la visibilidad en Enviados y de captura de Odoo sin duplicación. Estas pruebas ORM no se pudieron ejecutar sin Odoo. Las pruebas unitarias no contactan con SMTP/IMAP real.
+
+Las pruebas ORM de v0.5 cubren programación y revisión/cancelación, scopes de plantillas, backfill y trabajos de reglas, y opt-in/consumo de avisos. Requieren una instancia Odoo 18 y no se ejecutaron aquí.

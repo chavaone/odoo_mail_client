@@ -85,11 +85,11 @@ class PartnerProfile(models.Model):
                             value = _("Yes") if value else _("No")
                         if value is False or value is None or value == "":
                             continue
-                        information.append({"label": desc["string"], "value": str(value)})
+                        information.append({"label": desc["string"], "technical": field_name, "value": str(value)})
                     except (AccessError, KeyError, IndexError):
                         continue
                 if information:
-                    result.append({"label": config.name, "model": name, "id": record.id,
+                    result.append({"label": config.name, "profile_id": config.id, "model": name, "id": record.id,
                                    "name": record.read(["display_name"])[0]["display_name"],
                                    "fields": information})
         return result

@@ -2,6 +2,9 @@
 import { Component, onWillStart, useState } from "@odoo/owl";
 import { patch } from "@web/core/utils/patch";
 import { useService } from "@web/core/utils/hooks";
+import { Wysiwyg } from "@html_editor/wysiwyg";
+import { user } from "@web/core/user";
+import { editorConfig, textToHTML } from "@steg_mail_send/rich_editor";
 import { Dialog } from "@web/core/dialog/dialog";
 import { ConfirmationDialog } from "@web/core/confirmation_dialog/confirmation_dialog";
 import { _t } from "@web/core/l10n/translation";
@@ -25,9 +28,9 @@ function readFile(file) {
     });
 }
 
-class Compose extends Component {
+export class Compose extends Component {
     static template = "steg_mail_send.Compose";
-    static components = { Dialog };
+    static components = { Dialog, Wysiwyg };
     static props = { close: Function, accounts: Array, accountId: Number, mode: String,
         sourceId: { optional: true }, draftId: { optional: true }, onChanged: { type: Function, optional: true } };
 
@@ -38,8 +41,10 @@ class Compose extends Component {
             accountId: this.props.accountId, mode: this.props.mode, token: token(), draftId: this.props.draftId || false,
             sourceId: this.props.sourceId || false, data: { to: "", cc: "", bcc: "", subject: "", body: "", attachments: [] },
             targets: [], target: false, query: "", busy: false, suggesting: false, error: "", initialized: false,
+            editorKey: 0, scheduledAt: "", showSchedule: false, revision: false,
         });
         this.suggestVersion = 0;
+        this.editor = null;
         onWillStart(() => this.initialize());
     }
 
@@ -47,6 +52,20 @@ class Compose extends Component {
         return this.state.mode === "reply" ? _t("Reply") : this.state.mode === "reply_all" ? _t("Reply all")
             : this.state.mode === "forward" ? _t("Forward") : _t("New email");
     }
+    get richConfig() {
+        return editorConfig(this.state.data.body_html || textToHTML(this.state.data.body));
+    }
+    get timezone() { return user.tz || "UTC"; }
+    onEditorLoad(editor) { this.editor = editor; }
+    currentHTML() {
+        return this.editor?.editable ? this.editor.getContent() : (this.state.data.body_html || textToHTML(this.state.data.body));
+    }
+    replaceHTML(value) {
+        this.state.data.body_html = value;
+        this.state.data.body = "";
+        this.state.editorKey++;
+    }
+    toggleSchedule() { this.state.showSchedule = !this.state.showSchedule; }
     get account() { return this.props.accounts.find(a => a.id === this.state.accountId); }
     get attachmentBytes() { return this.state.data.attachments.reduce((n, a) => n + Math.ceil(a.data.length * 3 / 4), 0); }
 
@@ -56,7 +75,8 @@ class Compose extends Component {
             if (this.state.draftId) {
                 const restored = await this.orm.call(DRAFT, "draft_read", [this.state.draftId]);
                 Object.assign(this.state, { accountId: restored.account_id, token: restored.token, data: restored.data,
-                    mode: restored.mode, sourceId: restored.source_id, target: restored.target });
+                    mode: restored.mode, sourceId: restored.source_id, target: restored.target, revision: restored.revision,
+                    scheduledAt: restored.scheduled_at || "", showSchedule: !!restored.scheduled_at });
                 if (restored.target) this.state.targets = [restored.target];
             } else {
                 const defaults = await this.orm.call(MESSAGE, "compose_defaults", [
@@ -147,18 +167,22 @@ class Compose extends Component {
     }
     removeFile(index) { this.state.data.attachments.splice(index, 1); }
 
-    async save(queue) {
+    async save(queue, schedule = false) {
         if (this.state.busy || this.state.suggesting || !this.state.initialized) return;
         this.state.busy = true;
         this.state.error = "";
         ++this.suggestVersion;
         try {
+            if (schedule && !this.state.scheduledAt) { this.state.error = _t("Select a future date and time."); return; }
+            this.state.data.body_html = this.currentHTML();
+            this.state.data.body = "";
             const target = this.state.target ? { model: this.state.target.model, id: this.state.target.id } : null;
             const result = await this.orm.call(DRAFT, "draft_save", [
-                this.state.accountId, this.state.token, this.state.data, this.state.mode, this.state.sourceId, target, queue,
+                this.state.accountId, this.state.token, this.state.data, this.state.mode, this.state.sourceId, target, queue, schedule ? this.state.scheduledAt : false, this.state.revision,
             ]);
             this.state.draftId = result.id;
-            this.notification.add(queue ? _t("Queued for sending; check Outbox for delivery status.") : _t("Draft saved."), { type: "success" });
+            this.state.revision = result.revision;
+            this.notification.add(schedule ? _t("Email scheduled.") : queue ? _t("Queued for sending; check Outbox for delivery status.") : _t("Draft saved."), { type: "success" });
             this.props.onChanged?.();
             this.props.close();
         } catch (error) { this.state.error = errorText(error); }
@@ -174,7 +198,7 @@ class Outbox extends Component {
         this.orm = useService("orm");
         this.action = useService("action");
         this.dialog = useService("dialog");
-        this.state = useState({ rows: [], busy: false, error: "" });
+        this.state = useState({ rows: [], busy: false, error: "", filter: "all" });
         onWillStart(() => this.reload());
     }
     async reload() {
@@ -193,8 +217,9 @@ class Outbox extends Component {
             },
         });
     }
+    get filteredRows() { return this.state.filter === "all" ? this.state.rows : this.state.rows.filter(row => row.state === this.state.filter); }
     label(state) {
-        const labels = {draft:_t("Draft"),queued:_t("Queued"),sending:_t("Sending / verify if interrupted"),
+        const labels = {draft:_t("Draft"),scheduled:_t("Scheduled"),queued:_t("Queued"),sending:_t("Sending / verify if interrupted"),
             sent:_t("Sent"),partial:_t("Partially accepted"),failed:_t("Failed"),uncertain:_t("Uncertain – verify before retry"),
             cancelled:_t("Cancelled")};
         return labels[state] || state;

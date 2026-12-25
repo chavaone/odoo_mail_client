@@ -26,6 +26,10 @@ export class StegMailClient extends Component {
         this.detailVersion = 0;
         onWillStart(async () => {
             await this.refresh();
+            const initialAccount = this.props.action?.params?.account_id;
+            if (Number.isInteger(initialAccount) && this.state.accounts.some(a => a.id === initialAccount)) {
+                await this.choose("all", initialAccount);
+            }
             const initialId = this.props.action?.params?.message_id;
             if (Number.isInteger(initialId) && initialId > 0) {
                 await this.openMessage(initialId);

@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+    <t t-name="steg_mail_template.TemplateDialog">
+        <Dialog title="'Reply templates'" size="'lg'">
+            <div t-if="state.error" class="alert alert-warning" t-esc="state.error"/>
+            <t t-if="state.editing">
+                <div class="d-grid gap-2">
+                    <label class="form-label">Name<input class="form-control" t-model="state.value.name" maxlength="120"/></label>
+                    <label class="form-label">Category<input class="form-control" t-model="state.value.category" maxlength="80"/></label>
+                    <label class="form-label">Scope<select class="form-select" t-model="state.value.scope" t-att-disabled="state.value.id">
+                        <option value="personal">Personal</option><option value="mailbox">Mailbox</option>
+                        <option t-if="state.canShare or state.value.scope === 'shared'" value="shared">Shared</option>
+                    </select></label>
+                    <label class="form-label">Subject<input class="form-control" t-model="state.value.subject" maxlength="500"/></label>
+                    <div class="border rounded">
+                        <Wysiwyg t-key="state.key" config="richConfig" toolbar="true" contentClass="'p-3'" style="'min-height:180px;'" onLoad.bind="onLoad"/>
+                    </div>
+                    <details>
+                        <summary>Available variables (type or copy into text)</summary>
+                        <div t-foreach="state.variables" t-as="v" t-key="v.key" class="d-flex gap-2 align-items-center">
+                            <code t-esc="'{{ ' + v.key + ' }}'"/><span class="text-muted small" t-esc="v.value"/>
+                        </div>
+                        <div class="small text-muted">Contact and affiliation fields require exactly one recognized To recipient and readable profile fields.</div>
+                    </details>
+                </div>
+            </t>
+            <t t-elif="state.preview">
+                <div class="fw-semibold" t-esc="state.preview.subject"/>
+                <div class="small text-muted">Variables are expanded for the current To recipient. Review again if you change recipients.</div>
+                <div class="border rounded p-3 mt-2" t-out="previewHTML"/>
+                <div t-if="state.preview.missing.length" class="alert alert-warning mt-2">
+                    Missing or ambiguous variables: <t t-esc="state.preview.missing.join(', ')"/>. Choose an eligible recipient or edit the template.
+                </div>
+            </t>
+            <t t-else="">
+                <div class="d-flex flex-wrap gap-2 mb-3">
+                    <input class="form-control flex-grow-1" style="min-width:160px;width:auto" placeholder="Search templates..." t-model="state.query"/>
+                    <button class="btn btn-primary" t-on-click="() => this.newTemplate(false)">New</button>
+                    <button class="btn btn-outline-secondary" t-on-click="() => this.newTemplate(true)">Save current message as template</button>
+                </div>
+                <div t-if="!filteredRows.length and !state.busy" class="text-muted">No templates found.</div>
+                <div t-foreach="filteredRows" t-as="row" t-key="row.id" class="border-bottom d-flex align-items-center gap-2 py-2">
+                    <div class="flex-grow-1"><strong t-esc="row.name"/><div class="small text-muted"><t t-esc="row.category"/> · <t t-esc="row.scope"/></div></div>
+                    <button class="btn btn-sm btn-outline-primary" t-on-click="() => this.preview(row)" t-att-disabled="state.busy">Preview</button>
+                    <button t-if="row.can_edit" class="btn btn-sm btn-outline-secondary" t-on-click="() => this.edit(row)">Edit</button>
+                    <button t-if="row.can_edit" class="btn btn-sm btn-outline-danger" t-on-click="() => this.remove(row)" title="Delete"><i class="fa fa-trash"/></button>
+                </div>
+            </t>
+            <t t-set-slot="footer">
+                <button t-if="state.editing" class="btn btn-primary" t-on-click="save" t-att-disabled="state.busy">Save template</button>
+                <button t-if="state.preview" class="btn btn-primary" t-on-click="apply" t-att-disabled="state.preview.missing.length or state.busy">Insert into email</button>
+                <button t-if="state.editing or state.preview" class="btn btn-outline-secondary" t-on-click="back">Back</button>
+                <button class="btn btn-secondary" t-on-click="props.close">Close</button>
+            </t>
+        </Dialog>
+    </t>
+    <t t-name="steg_mail_template.ComposeButton" t-inherit="steg_mail_send.Compose" t-inherit-mode="extension">
+        <xpath expr="//label[hasclass('btn-outline-secondary')]/input[@type='file']/.." position="before">
+            <button type="button" class="btn btn-outline-secondary btn-sm" t-on-click="openTemplates" t-att-disabled="state.busy"><i class="fa fa-file-text-o"/> Templates</button>
+        </xpath>
+    </t>
+</templates>
