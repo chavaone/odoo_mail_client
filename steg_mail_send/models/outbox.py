@@ -247,7 +247,7 @@ class Outbox(models.Model):
             caller._target(account, row.document_model, row.document_id)
             if row.source_id:
                 self.env["steg.mail.message"].with_user(row.owner_id)._client_record(row.source_id.id)
-            password = transport.get_secret(self.env.cr.dbname, account.smtp_secret_env)
+            password = account._mail_password("smtp")
             if outgoing.addresses(account.email, required=True) != [row.envelope_from]:
                 raise UserError(_("Mailbox sender changed after queueing."))
             raw = base64.b64decode(row.with_context(bin_size=False).raw, validate=True)

@@ -34,7 +34,10 @@
                     <notebook>
                         <page string="Connection" groups="steg_mail.group_steg_mail_admin">
                             <group><field name="imap_host"/><field name="imap_port"/><field name="imap_security"/>
-                                <field name="imap_login"/><field name="imap_secret_env" placeholder="STEG_MAIL_SECRET_GENERAL"/>
+                                <field name="imap_login"/>
+                                <field name="imap_password_configured"/>
+                                <field name="imap_password" password="True" placeholder="Enter or replace password"/>
+                                <field name="imap_secret_env" placeholder="Optional legacy variable"/>
                             </group>
                         </page>
                         <page string="Access" groups="steg_mail.group_steg_mail_admin">

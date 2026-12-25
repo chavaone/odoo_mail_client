@@ -14,7 +14,9 @@
                             <field name="smtp_port" invisible="not smtp_enabled"/>
                             <field name="smtp_security" invisible="not smtp_enabled"/>
                             <field name="smtp_login" invisible="not smtp_enabled"/>
-                            <field name="smtp_secret_env" invisible="not smtp_enabled"/>
+                            <field name="smtp_password_configured" invisible="not smtp_enabled"/>
+                            <field name="smtp_password" password="True" invisible="not smtp_enabled" placeholder="Enter or replace password"/>
+                            <field name="smtp_secret_env" invisible="not smtp_enabled" placeholder="Optional legacy variable"/>
                             <button name="action_test_smtp" type="object" string="Test SMTP authentication" invisible="not smtp_enabled" class="btn-secondary"/>
                             <field name="smtp_signature" invisible="not smtp_enabled"/>
                             <field name="smtp_signature_html" invisible="not smtp_enabled"/>

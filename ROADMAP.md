@@ -76,3 +76,10 @@ La v0.6 amplía la productividad y sincronización sin alterar el principio de u
 - Corregir Many2one a metadatos de Odoo en Chatter, Contactos y Reglas.
 - Las condiciones de afiliación con referencias ausentes no coinciden con ningún correo.
 - Prueba de regresión estática en todos los addons; instalación Odoo real pendiente.
+
+
+## V0.7.2 (18.0.0.7.2): almacenamiento cifrado de contraseñas
+- Introducción de contraseñas IMAP y SMTP desde la ficha de cuenta y modelo privado de credenciales Fernet.
+- Una clave maestra por entorno, campos de entrada sin almacenamiento ni lectura de contraseña, cifrado vinculado a cuenta/protocolo/conexión.
+- Compatibilidad con secret variables legacy, protección de base autorizada y ausencia de fallback si falla el descifrado.
+- Pruebas independientes de cifrado y transporte; casos ORM/formulario/ACL preparados para validar en Odoo 18.

@@ -3,7 +3,7 @@ from datetime import timedelta
 from odoo import _, api, fields, models
 from odoo.exceptions import AccessError, UserError, ValidationError
 
-from ..services import imap_readonly as transport
+from ..services import credentials, imap_readonly as transport
 
 ADMIN = "steg_mail.group_steg_mail_admin"
 LOCK_NS = 193827
@@ -22,8 +22,13 @@ class MailAccount(models.Model):
     imap_security = fields.Selection([("ssl", "Implicit TLS"), ("starttls", "STARTTLS")],
                                     default="ssl", required=True, groups=ADMIN)
     imap_login = fields.Char(required=True, groups=ADMIN)
-    imap_secret_env = fields.Char(required=True, groups=ADMIN,
-        help="Environment variable beginning with STEG_MAIL_SECRET_; never enter the password here.")
+    imap_secret_env = fields.Char(groups=ADMIN, copy=False, string="Legacy IMAP secret variable",
+        help="Optional legacy environment variable beginning with STEG_MAIL_SECRET_. Enter a password to use encrypted database storage instead.")
+    imap_password = fields.Char(string="IMAP password", groups=ADMIN, compute="_compute_password_input",
+        inverse="_inverse_password_input", store=False, copy=False, exportable=False, trim=False,
+        help="Enter a new password to save it encrypted. Leave empty to keep the current credential.")
+    imap_password_configured = fields.Boolean(string="Encrypted IMAP password stored", groups=ADMIN,
+        compute="_compute_password_configured", compute_sudo=True)
     access_ids = fields.One2many("steg.mail.account.access", "account_id", string="Authorized users", groups=ADMIN)
     folder_ids = fields.One2many("steg.mail.folder", "account_id", string="Folders")
     sync_enabled = fields.Boolean(default=False, groups=ADMIN)
@@ -51,21 +56,132 @@ class MailAccount(models.Model):
                 raise ValidationError(_("Enter an IMAP hostname, not a URL."))
             if not 1 <= rec.imap_port <= 65535:
                 raise ValidationError(_("Invalid IMAP port."))
-            if not transport.SECRET_RE.fullmatch(rec.imap_secret_env or ""):
+            if rec.imap_secret_env and not transport.SECRET_RE.fullmatch(rec.imap_secret_env):
                 raise ValidationError(_("Enter a secret variable beginning with STEG_MAIL_SECRET_."))
             if not (1 <= rec.sync_interval <= 1440 and 1 <= rec.headers_per_folder <= 500
                     and 1 <= rec.folders_per_sync <= 10 and 1 <= rec.cache_days <= 365
                     and 1 <= rec.max_preview_mb <= 20):
                 raise ValidationError(_("Synchronization or cache limits are outside the allowed range."))
 
+    @api.model
+    def _credential_protocols(self):
+        return ("imap",)
+
+    def _compute_password_input(self):
+        # Write-only form input: even a mailbox administrator reads False.
+        for rec in self:
+            for protocol in self._credential_protocols():
+                rec[protocol + "_password"] = False
+
+    def _inverse_password_input(self):
+        # create/write consume the input before calling the ORM. No persistence
+        # and no inverse of a decrypted value.
+        pass
+
+    def _compute_password_configured(self):
+        account_ids = [rec._origin.id for rec in self if rec._origin.id]
+        rows = self.env["steg.mail.account.credential"].sudo().search([
+            ("account_id", "in", account_ids)])
+        configured = {(row.account_id.id, row.protocol) for row in rows}
+        for rec in self:
+            for protocol in self._credential_protocols():
+                rec[protocol + "_password_configured"] = (rec._origin.id, protocol) in configured
+
+    def _credential(self, protocol):
+        self.ensure_one()
+        return self.env["steg.mail.account.credential"].sudo().search([
+            ("account_id", "=", self.id), ("protocol", "=", protocol)], limit=1)
+
+    def _credential_binding(self, protocol):
+        self.ensure_one()
+        return [self.id, protocol, self[protocol + "_host"], self[protocol + "_port"],
+                self[protocol + "_security"], self[protocol + "_login"]]
+
+    def _prepare_credentials(self, vals):
+        vals = dict(vals)
+        changes = {}
+        for protocol in self._credential_protocols():
+            password_key = protocol + "_password"
+            env_key = protocol + "_secret_env"
+            password = vals.pop(password_key, False)
+            if password is not False and password is not None and password != "":
+                if not isinstance(password, str):
+                    raise ValidationError(_("Enter a valid mailbox password."))
+                changes[protocol] = password
+                # A password entered in Odoo explicitly replaces the legacy mode.
+                vals[env_key] = False
+            elif vals.get(env_key):
+                # An explicit legacy variable replaces the encrypted credential.
+                changes[protocol] = None
+        if changes and not (self.env.su or self.env.user.has_group(ADMIN)):
+            raise AccessError(_("Only mail administrators can change credentials."))
+        return vals, changes
+
+    def _apply_credentials(self, changes):
+        for rec in self:
+            for protocol, password in changes.items():
+                row = rec._credential(protocol)
+                if password is None:
+                    row.unlink()
+                    continue
+                try:
+                    token = credentials.encrypt_password(password, rec._credential_binding(protocol))
+                except credentials.CredentialError as exc:
+                    raise ValidationError(str(exc)) from None
+                if row:
+                    row.write({"ciphertext": token})
+                else:
+                    row.create({"account_id": rec.id, "protocol": protocol, "ciphertext": token})
+        if changes:
+            self.invalidate_recordset([p + "_password_configured" for p in changes])
+
+    def _validate_credentials(self):
+        for rec in self:
+            for protocol in self._credential_protocols():
+                if protocol == "smtp" and not rec.smtp_enabled:
+                    continue
+                if not rec[protocol + "_secret_env"] and not rec._credential(protocol):
+                    raise ValidationError(_("Configure a password or legacy secret variable for %s.", protocol.upper()))
+
+    def _check_credential_endpoint_updates(self, vals, changes):
+        # Do not let a stored password be sent to a different remote endpoint.
+        # A new password (or explicit legacy variable) is required for a change.
+        for rec in self:
+            for protocol in self._credential_protocols():
+                keys = [protocol + "_" + suffix for suffix in ("host", "port", "security", "login")]
+                if (protocol not in changes and any(key in vals and vals[key] != rec[key] for key in keys)
+                        and rec._credential(protocol)):
+                    raise ValidationError(_("Enter a new %s password before changing its connection settings.", protocol.upper()))
+
+    @api.model_create_multi
+    def create(self, vals_list):
+        self.check_access("create")
+        prepared = [self._prepare_credentials(vals) for vals in vals_list]
+        with self.env.cr.savepoint():
+            records = super().create([vals for vals, _changes in prepared])
+            for rec, (_vals, changes) in zip(records, prepared):
+                rec._apply_credentials(changes)
+            records._validate_credentials()
+        return records
+
     def write(self, vals):
         self.check_access("write")
+        vals, changes = self._prepare_credentials(vals)
+        self._check_credential_endpoint_updates(vals, changes)
         if {"imap_host", "imap_login"} & set(vals) and not self.env.su:
             for rec in self:
                 changed = any(key in vals and vals[key] != rec[key] for key in ("imap_host", "imap_login"))
                 if changed and self.env["steg.mail.message"].sudo().search_count([("account_id", "=", rec.id)]):
                     raise UserError(_("Use a new account when changing the remote mailbox of an indexed account."))
-        return super().write(vals)
+        # Only run credential checks on configuration changes, not on sync logs.
+        relevant = {"smtp_enabled", "sync_enabled"} | {p + "_secret_env" for p in self._credential_protocols()}
+        if not changes and not relevant.intersection(vals):
+            return super().write(vals)
+        with self.env.cr.savepoint():
+            result = super().write(vals)
+            self._apply_credentials(changes)
+            self._validate_credentials()
+        return result
 
     def unlink(self):
         self.check_access("unlink")
@@ -79,12 +195,27 @@ class MailAccount(models.Model):
         if not self.env.user.has_group(ADMIN):
             raise AccessError(_("Only mail administrators can do this."))
 
+    def _mail_password(self, protocol):
+        self.ensure_one()
+        # Decryption happens only inside authorized server-side mail operations.
+        if not self.env.su or protocol not in self._credential_protocols():
+            raise AccessError(_("Mail credentials are private."))
+        transport.assert_allowed_db(self.env.cr.dbname)
+        row = self._credential(protocol)
+        if row:
+            try:
+                return credentials.decrypt_password(row.ciphertext, self._credential_binding(protocol))
+            except credentials.CredentialError as exc:
+                # Never fall back to a legacy password when decryption fails.
+                raise transport.MailError(str(exc)) from None
+        return transport.get_secret(self.env.cr.dbname, self[protocol + "_secret_env"])
+
     def _connection(self):
         self.ensure_one()
         if not self.active:
             raise transport.MailError("This account is archived.")
         return transport.connect(self.env.cr.dbname, self.imap_host, self.imap_port,
-                                 self.imap_security, self.imap_login, self.imap_secret_env)
+                                 self.imap_security, self.imap_login, password=self._mail_password("imap"))
 
     def _lock(self):
         self.ensure_one()

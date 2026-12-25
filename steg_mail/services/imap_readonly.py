@@ -23,9 +23,13 @@ class MailError(Exception):
     """Fixed diagnostic strings only; never raw provider responses."""
 
 
-def get_secret(dbname, name):
+def assert_allowed_db(dbname):
     if not dbname or os.environ.get("STEG_MAIL_ALLOWED_DB") != dbname:
-        raise MailError("IMAP disabled: STEG_MAIL_ALLOWED_DB does not match this database.")
+        raise MailError("Mail disabled: STEG_MAIL_ALLOWED_DB does not match this database.")
+
+
+def get_secret(dbname, name):
+    assert_allowed_db(dbname)
     if not name or not SECRET_RE.fullmatch(name):
         raise MailError("Invalid secret variable name.")
     password = os.environ.get(name)
@@ -35,8 +39,12 @@ def get_secret(dbname, name):
 
 
 @contextmanager
-def connect(dbname, host, port, security, login, secret_name, timeout=15):
-    password = get_secret(dbname, secret_name)
+def connect(dbname, host, port, security, login, secret_name=None, timeout=15, *, password=None):
+    assert_allowed_db(dbname)
+    if password is None:
+        password = get_secret(dbname, secret_name)
+    if not isinstance(password, str) or not password:
+        raise MailError("IMAP password is not configured.")
     conn = None
     ctx = ssl.create_default_context()
     try:

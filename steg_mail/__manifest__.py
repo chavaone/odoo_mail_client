@@ -1,11 +1,12 @@
 {
     "name": "STEG Mail",
     "summary": "Read-only IMAP mail client with conversations, search and attachments",
-    "version": "18.0.0.7.1",
+    "version": "18.0.0.7.2",
     "category": "Productivity",
     "author": "STEG",
     "license": "AGPL-3",
     "depends": ["base", "web", "mail"],
+    "external_dependencies": {"python": ["cryptography"]},
     "data": [
         "security/security.xml", "security/ir.model.access.csv",
         "views/mail_views.xml", "data/cron.xml",

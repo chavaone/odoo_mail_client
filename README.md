@@ -1,6 +1,6 @@
 # STEG Mail / Odoo Mail Client
 
-Aplicación de correo para Odoo 18 Community. **v0.7.1 de pruebas (18.0.0.7.1)**.
+Aplicación de correo para Odoo 18 Community. **v0.7.2 de pruebas (18.0.0.7.2)**.
 Consulte [ROADMAP.md](ROADMAP.md) para el plan, incluida la integración con chatter.
 Licencia AGPL-3.0.
 
@@ -15,6 +15,67 @@ Licencia AGPL-3.0.
 - Reconciliación de mensajes por huella SHA-256 del mensaje RFC completo al consultarlo. Las ubicaciones IMAP se conservan; las referencias antiguas siguen resolviendo al mensaje canónico. No fusiona por Message-ID ni entre cuentas.
 - Cuentas IMAP con TLS verificado (TLS implícito o STARTTLS), autorización explícita por cuenta, registro de sincronización, caché configurable.
 - El núcleo sin el addon de envío sigue siendo **de solo lectura respecto a IMAP**. El addon opcional v0.4 activa SMTP y operaciones IMAP explícitas por cuenta.
+
+## v0.7.2 — credenciales cifradas con clave maestra
+
+Las contraseñas IMAP y SMTP se introducen directamente en la ficha del buzón.
+Se guardan cifradas mediante Fernet (biblioteca Python `cryptography`, dependiente
+del entorno de Odoo) en un modelo privado sin ACL de usuario. Los campos del
+formulario no se almacenan, no se exportan y se leen siempre vacíos; una casilla
+indica si hay una contraseña cifrada. Nunca se muestra la contraseña anterior.
+
+### Activación y actualización
+
+1. Hacer copia de seguridad de la base y del despliegue. Actualizar el código.
+2. Generar en un entorno seguro una clave Fernet aleatoria de 32 bytes codificada
+   en base64 URL-safe (44 caracteres):
+
+   ```bash
+   python3 -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())'
+   ```
+
+3. En el servicio Odoo de Portainer/Compose, configurar
+   `STEG_MAIL_MASTER_KEY` con esa clave y mantener `STEG_MAIL_ALLOWED_DB`
+   con el nombre exacto de la base autorizada. Usar claves distintas por
+   entorno y guardar una copia segura separada de las copias de PostgreSQL.
+   No subir la clave a Git, no incluirla en la base ni en los logs.
+4. Volver a desplegar/reiniciar Odoo y actualizar los addons instalados,
+   especialmente `steg_mail` y `steg_mail_send` si está instalado.
+   No hay addons adicionales ni cambios sobre el contenido de los correos.
+5. En Connection, introducir **IMAP password** y guardar. En caso de usar
+   SMTP, configurar sus datos y **SMTP password**. Se pueden usar contraseñas
+   diferentes; la clave maestra es la misma. Dejar el campo de contraseña
+   vacío conserva la credencial existente. La contraseña nueva reemplaza
+   la anterior y limpia el nombre de variable legacy correspondiente.
+6. Pulsar Test IMAP y, si procede, Test SMTP authentication. Solo después de
+   verificar las cuentas migradas, retirar las variables individuales
+   `STEG_MAIL_SECRET_...` que ya no se utilicen.
+
+Las cuentas existentes conservan su modo de variable de entorno si no se
+introduce contraseña nueva. Se puede volver a dicho modo guardando un nombre
+de variable legacy válido, lo que elimina la credencial cifrada de ese
+protocolo. No se copian contraseñas ni variables secretas al duplicar un buzón.
+
+### Protección y recuperación
+
+- Se cifra y autentica el secreto antes de almacenarlo. Se vincula además
+  al identificador de cuenta, protocolo, host, puerto, TLS y login. Para
+  cambiar estos parámetros hay que introducir de nuevo la contraseña (o
+  elegir explícitamente una variable legacy). Los cambios de buzón indexado
+  mantienen sus restricciones anteriores.
+- El descifrado solo se realiza en operaciones internas de correo autorizadas.
+  Una clave ausente/incorrecta o una base no autorizada impide la conexión;
+  no hay fallback ante un fallo de descifrado.
+- No se almacenan contraseñas en texto claro en las tablas de STEG Mail.
+  Evitar logs RPC/HTTP con cuerpos de petición, trazas de depuración y
+  módulos de auditoría que registren valores de credenciales. TLS en el
+  navegador y ante el proveedor sigue siendo imprescindible.
+- El cifrado protege contra una copia aislada de PostgreSQL, no contra quien
+  tenga acceso a la clave o controle el proceso de Odoo. Portainer y el
+  servidor deben estar protegidos. La clave no se rota automáticamente;
+  si se pierde o se reemplaza, hay que introducir nuevamente las contraseñas.
+  No copiar la clave de producción a un clon ni habilitar su acceso a
+  buzones reales. Mantener `STEG_MAIL_ALLOWED_DB` como barrera separada.
 
 ## v0.7.1 — corrección de instalación en Odoo 18
 
@@ -315,7 +376,7 @@ Instalar el addon **STEG Mail - Send and Synchronize** (`steg_mail_send`). Depen
 
 - Redactar desde el propio cliente, responder, responder a todos, reenviar; destinatarios To/CC/CCO, texto plano, firma por cuenta, adjuntos subidos (hasta 10 y 5 MB en total). Los identificadores de respuesta se construyen desde la cabecera del mensaje original, no de texto introducido por el usuario; el reenvío permite adjuntar expresamente el original completo (.eml).
 - Borradores personales persistentes y bandeja de salida: guardar, editar y cancelar borradores o correos todavía en cola. Solo el propietario con rol editor/manager y acceso al buzón puede modificarlos. El CCO nunca se incorpora a la copia MIME ni al chatter.
-- La entrega SMTP se realiza en una cola independiente de Odoo, con TLS autenticado y contraseña procedente de una variable de entorno. Se comprueba de nuevo la pertenencia al buzón y el permiso de publicación cuando se procesa el correo. El estado Sent indica aceptación por SMTP, no entrega final en el destino.
+- La entrega SMTP se realiza en una cola independiente de Odoo, con TLS autenticado y contraseña cifrada desde v0.7.2 (o variable de entorno legacy). Se comprueba de nuevo la pertenencia al buzón y el permiso de publicación cuando se procesa el correo. El estado Sent indica aceptación por SMTP, no entrega final en el destino.
 - La acción planificada reclama cada elemento de forma persistente **antes** de hacer SMTP; un envío interrumpido o incierto no se reintenta automáticamente. No volver a enviar sin comprobar el servidor y los destinatarios. Los envíos parciales quedan señalados como tales.
 - Los enviados confirmados se conservan localmente (incluida la copia MIME y adjuntos, salvo CCO). Esta copia no caduca con la caché IMAP. Revisar la retención de datos y copias de seguridad. Si el proveedor no guarda enviados automáticamente, se puede seleccionar una carpeta y habilitar APPEND. No habilitar a la vez la copia automática del proveedor y APPEND, pues podría duplicar enviados. La deduplicación entre índice local y remoto utiliza exclusivamente contenido completo idéntico; si el proveedor modifica bytes, pueden quedar dos versiones.
 - IMAP configurable: marcar leído/no leído, destacado/no destacado y mover una ubicación concreta a otra carpeta del mismo buzón. Verifica UIDVALIDITY y UID y exige soporte UID MOVE; no utiliza COPY + DELETE ni EXPUNGE. Para papelera, mover a una carpeta papelera existente. El destino se indexa en la siguiente sincronización; no hay borrado definitivo ni escritura automática por el mero hecho de leer.
@@ -332,8 +393,8 @@ Instalar el addon **STEG Mail - Send and Synchronize** (`steg_mail_send`). Depen
 
 1. Hacer copia de seguridad; actualizar el repositorio y reiniciar Odoo. Actualizar los tres addons existentes `steg_mail,steg_mail_partner,steg_mail_chatter`.
 2. Actualizar lista de Apps, quitar el filtro Apps si es necesario e instalar `steg_mail_send`. Recargar navegador.
-3. En Mail > Configuration > Mail accounts > SMTP and write synchronization, marcar Enable SMTP sending, configurar host, puerto, TLS (465 implícito o 587 STARTTLS), login y nombre de variable `STEG_MAIL_SECRET_...`. El proveedor STEG usa `steg-gal.correoseguro.dinaserver.com` como SMTP según la configuración facilitada anteriormente; comprobar los datos concretos del buzón. Probar autenticación con Test SMTP authentication; no envía correo.
-4. Definir `STEG_MAIL_ALLOWED_DB` con el nombre exacto de la **base dedicada de pruebas** y el secreto de la cuenta de pruebas. No habilitar los secretos de producción en clones. No guardar contraseñas en Odoo o Git.
+3. En Mail > Configuration > Mail accounts > SMTP and write synchronization, marcar Enable SMTP sending, configurar host, puerto, TLS (465 implícito o 587 STARTTLS), login y contraseña SMTP (o nombre de variable legacy `STEG_MAIL_SECRET_...`). El proveedor STEG usa `steg-gal.correoseguro.dinaserver.com` como SMTP según la configuración facilitada anteriormente; comprobar los datos concretos del buzón. Probar autenticación con Test SMTP authentication; no envía correo.
+4. Definir `STEG_MAIL_ALLOWED_DB` con el nombre exacto de la **base dedicada de pruebas** y la clave maestra específica del entorno (o la variable de secreto legacy). No habilitar secretos de producción en clones. No guardar contraseñas en Git.
 5. Conceder rol Editor o Manager a los usuarios que puedan enviar. Activar la acción planificada **STEG Mail: deliver queued email** (desactivada al instalar). El cron procesa un correo por ejecución; el cron de captura de chatter está activo y sólo indexa capturas locales. El cron IMAP existente sigue siendo independiente.
 6. Si se desea escribir en IMAP, habilitar Allow IMAP read/star flags and moves y revisar carpetas. Probar inicialmente sin APPEND con un buzón de pruebas.
 7. Para sincronizar el chatter, habilitar las dos opciones de chatter de la cuenta y las correspondientes opciones de Mail > Configuration > Chatter documents en Contactos y otros tipos que interesen. Revisar los permisos y probar un correo de prueba en **cada sentido**. Para cliente → chatter verificar la sugerencia de documento antes de enviar. Para chatter → cliente, enviar desde el chatter normal de Odoo usando la dirección de la cuenta y esperar al cron de captura.
@@ -393,11 +454,12 @@ odoo -d odoo_test_mail --addons-path=/path/odoo/addons,/path/this/repository -i 
 1. Clonar este repositorio en una ruta que forme parte de `addons_path`. El directorio del addon debe llamarse `steg_mail`.
 2. En un buzón de pruebas que no contenga comunicaciones reales, facilitar al contenedor Odoo variables de entorno (por Portainer, compose o equivalente):
    - `STEG_MAIL_ALLOWED_DB`: nombre **exacto** de la base autorizada.
-   - `STEG_MAIL_SECRET_TEST`: contraseña del buzón de pruebas.
-   No introducir contraseñas en Odoo ni Git. No reutilizar estas variables en un entorno reconstruido desde producción. Mantener el secreto restringido al proceso/contenedor.
+   - `STEG_MAIL_MASTER_KEY`: clave Fernet generada para este entorno (ver v0.7.2).
+   - Opcional legacy: `STEG_MAIL_SECRET_TEST`, contraseña del buzón de pruebas, si se prefiere no almacenarla cifrada.
+   No guardar secretos en Git ni reutilizar claves de producción en clones. Mantener el secreto restringido al proceso/contenedor.
 3. Reiniciar el servicio para aplicar el entorno. Actualizar lista de Apps e instalar **STEG Mail**.
 4. En Ajustes > Usuarios, asignar el grupo **Mailbox administrator** a la persona de configuración y **Mailbox user** a quienes consultarán correos. Incluso el administrador funcional necesita pertenencia explícita al buzón para consultar sus mensajes.
-5. En Mail > Configuration > Mail accounts, crear una cuenta. Introducir los parámetros IMAP del proveedor, el login y el **nombre** de variable `STEG_MAIL_SECRET_TEST` (no su valor).
+5. En Mail > Configuration > Mail accounts, crear una cuenta. Introducir los parámetros IMAP del proveedor, el login y la contraseña en **IMAP password**; si se usa modo legacy, introducir en su lugar el nombre de variable `STEG_MAIL_SECRET_TEST` (no su valor).
 6. Añadir los usuarios autorizados. Pulsar Test IMAP y Discover folders. Revisar las carpetas seleccionadas, fecha inicial (90 días por defecto), frecuencia y límites.
 7. Activar Sync enabled y pulsar Synchronize now. Repetir si quedan lotes pendientes. Entrar en Mail > Mailbox y abrir un mensaje.
 8. Una vez comprobado, opcionalmente activar la acción planificada `STEG Mail: synchronize read-only mailboxes` (desactivada al instalar). Cada ejecución toma una cuenta; la frecuencia individual y el límite de carpetas pueden prolongar el intervalo real.
