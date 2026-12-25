@@ -1,0 +1,147 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<odoo>
+    <record id="view_mail_account_list" model="ir.ui.view">
+        <field name="name">steg.mail.account.list</field>
+        <field name="model">steg.mail.account</field>
+        <field name="arch" type="xml">
+            <list string="Mail accounts">
+                <field name="name"/>
+                <field name="email"/>
+                <field name="sync_enabled"/>
+                <field name="sync_status"/>
+                <field name="last_sync"/>
+                <field name="next_sync"/>
+            </list>
+        </field>
+    </record>
+    <record id="view_mail_account_form" model="ir.ui.view">
+        <field name="name">steg.mail.account.form</field>
+        <field name="model">steg.mail.account</field>
+        <field name="arch" type="xml">
+            <form string="Mail account">
+                <header>
+                    <button name="action_test_connection" type="object" string="Test IMAP" groups="steg_mail.group_steg_mail_admin" invisible="not id"/>
+                    <button name="action_discover_folders" type="object" string="Discover folders" groups="steg_mail.group_steg_mail_admin" invisible="not id"/>
+                    <button name="action_sync_now" type="object" string="Synchronize now" class="oe_highlight" groups="steg_mail.group_steg_mail_admin" invisible="not id or not sync_enabled"/>
+                    <field name="sync_status" widget="statusbar"/>
+                </header>
+                <sheet>
+                    <div class="oe_title"><h1><field name="name" placeholder="Mailbox name"/></h1></div>
+                    <group>
+                        <field name="email"/>
+                        <field name="active"/>
+                    </group>
+                    <notebook>
+                        <page string="Connection" groups="steg_mail.group_steg_mail_admin">
+                            <group><field name="imap_host"/><field name="imap_port"/><field name="imap_security"/>
+                                <field name="imap_login"/><field name="imap_secret_env" placeholder="STEG_MAIL_SECRET_GENERAL"/>
+                            </group>
+                        </page>
+                        <page string="Access" groups="steg_mail.group_steg_mail_admin">
+                            <field name="access_ids">
+                                <list editable="bottom"><field name="user_id"/><field name="role"/></list>
+                            </field>
+                        </page>
+                        <page string="Synchronization" groups="steg_mail.group_steg_mail_admin">
+                            <group>
+                                <group><field name="sync_enabled"/><field name="sync_since"/><field name="sync_interval"/>
+                                    <field name="headers_per_folder"/><field name="folders_per_sync"/>
+                                </group>
+                                <group><field name="cache_days"/><field name="max_preview_mb"/><field name="last_sync"/>
+                                    <field name="next_sync"/><field name="last_error"/>
+                                </group>
+                            </group>
+                        </page>
+                        <page string="Folders">
+                            <field name="folder_ids">
+                                <list editable="bottom" create="0" delete="0">
+                                    <field name="name" readonly="1"/><field name="present" readonly="1"/>
+                                    <field name="selectable" readonly="1"/><field name="sync_enabled"/>
+                                    <field name="pending_count" readonly="1" groups="steg_mail.group_steg_mail_admin"/>
+                                    <field name="last_sync" readonly="1"/><field name="last_error" readonly="1" groups="steg_mail.group_steg_mail_admin"/>
+                                </list>
+                            </field>
+                        </page>
+                        <page string="Diagnostics" groups="steg_mail.group_steg_mail_admin">
+                            <field name="log_ids" readonly="1">
+                                <list><field name="started"/><field name="status"/><field name="folders_processed"/>
+                                    <field name="messages_indexed"/><field name="diagnostic"/></list>
+                            </field>
+                        </page>
+                    </notebook>
+                </sheet>
+            </form>
+        </field>
+    </record>
+    <record id="view_mail_message_search" model="ir.ui.view">
+        <field name="name">steg.mail.message.search</field>
+        <field name="model">steg.mail.message</field>
+        <field name="arch" type="xml">
+            <search string="Search mail">
+                <field name="subject" filter_domain="['|','|','|',('subject','ilike',self),('email_from','ilike',self),('email_to','ilike',self),('preview_text','ilike',self)]"/>
+                <field name="email_from"/><field name="email_to"/><field name="account_id"/>
+                <field name="message_date"/>
+                <filter name="available" string="Available remotely" domain="[('remote_available','=',True)]"/>
+                <filter name="unread" string="Unread" domain="[('is_read','=',False),('remote_available','=',True)]"/>
+                <filter name="flagged" string="Starred" domain="[('is_flagged','=',True)]"/>
+                <group expand="0" string="Group By">
+                    <filter name="group_account" string="Mailbox" context="{'group_by':'account_id'}"/>
+                    <filter name="group_date" string="Date" context="{'group_by':'message_date:month'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+    <record id="view_mail_message_list" model="ir.ui.view">
+        <field name="name">steg.mail.message.list</field>
+        <field name="model">steg.mail.message</field>
+        <field name="arch" type="xml">
+            <list string="Indexed messages" create="0" edit="0" delete="0" decoration-bf="not is_read and remote_available" decoration-muted="not remote_available">
+                <field name="account_id"/><field name="message_date"/><field name="email_from"/>
+                <field name="subject"/><field name="email_to" optional="hide"/>
+                <field name="is_read" optional="show"/><field name="is_flagged" optional="show"/>
+                <field name="remote_available" optional="hide"/>
+            </list>
+        </field>
+    </record>
+    <record id="view_mail_message_form" model="ir.ui.view">
+        <field name="name">steg.mail.message.form</field>
+        <field name="model">steg.mail.message</field>
+        <field name="arch" type="xml">
+            <form string="Mail message" create="0" edit="0" delete="0">
+                <header><button name="action_load_preview" string="Load text preview" type="object" class="oe_highlight"
+                    invisible="not remote_available"/></header>
+                <sheet>
+                    <div class="oe_title"><h1><field name="subject" readonly="1"/></h1></div>
+                    <group>
+                        <group><field name="account_id"/><field name="email_from"/><field name="email_to"/><field name="email_cc"/><field name="reply_to"/></group>
+                        <group><field name="message_date"/><field name="size_bytes"/><field name="is_read"/><field name="is_flagged"/><field name="remote_available"/></group>
+                    </group>
+                    <notebook>
+                        <page string="Text preview">
+                            <field name="preview_cached_at"/><field name="preview_text" nolabel="1" readonly="1"/>
+                        </page>
+                        <page string="IMAP locations">
+                            <field name="location_ids" readonly="1"><list><field name="folder_id"/><field name="remote_present"/>
+                                <field name="is_seen"/><field name="is_flagged"/><field name="is_deleted"/><field name="uid"/><field name="uidvalidity"/></list></field>
+                        </page>
+                        <page string="Message headers">
+                            <group><field name="message_id_header"/><field name="in_reply_to"/><field name="references_header"/></group>
+                        </page>
+                    </notebook>
+                </sheet>
+            </form>
+        </field>
+    </record>
+    <record id="action_mail_messages" model="ir.actions.act_window">
+        <field name="name">Messages</field><field name="res_model">steg.mail.message</field>
+        <field name="view_mode">list,form</field><field name="search_view_id" ref="view_mail_message_search"/>
+        <field name="context">{'search_default_available': 1}</field>
+    </record>
+    <record id="action_mail_accounts" model="ir.actions.act_window">
+        <field name="name">Mail accounts</field><field name="res_model">steg.mail.account</field><field name="view_mode">list,form</field>
+    </record>
+    <menuitem id="menu_mail_root" name="Mail" sequence="32" groups="group_steg_mail_user"/>
+    <menuitem id="menu_mail_messages" name="Messages" parent="menu_mail_root" action="action_mail_messages" sequence="10"/>
+    <menuitem id="menu_mail_configuration" name="Configuration" parent="menu_mail_root" sequence="90" groups="group_steg_mail_admin"/>
+    <menuitem id="menu_mail_accounts" name="Mail accounts" parent="menu_mail_configuration" action="action_mail_accounts" sequence="10" groups="group_steg_mail_admin"/>
+</odoo>

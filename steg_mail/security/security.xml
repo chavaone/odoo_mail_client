@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<odoo>
+    <record id="module_category_steg_mail" model="ir.module.category">
+        <field name="name">STEG Mail</field>
+        <field name="sequence">42</field>
+    </record>
+    <record id="group_steg_mail_user" model="res.groups">
+        <field name="name">Mailbox user</field>
+        <field name="category_id" ref="module_category_steg_mail"/>
+        <field name="implied_ids" eval="[(4, ref('base.group_user'))]"/>
+    </record>
+    <record id="group_steg_mail_admin" model="res.groups">
+        <field name="name">Mailbox administrator</field>
+        <field name="category_id" ref="module_category_steg_mail"/>
+        <field name="implied_ids" eval="[(4, ref('group_steg_mail_user'))]"/>
+    </record>
+    <record id="rule_account_member" model="ir.rule">
+        <field name="name">Mail accounts: authorized user</field>
+        <field name="model_id" ref="model_steg_mail_account"/>
+        <field name="groups" eval="[(4, ref('group_steg_mail_user'))]"/>
+        <field name="domain_force">[('access_ids.user_id', '=', user.id)]</field>
+    </record>
+    <record id="rule_account_admin" model="ir.rule">
+        <field name="name">Mail accounts: configuration administrator</field>
+        <field name="model_id" ref="model_steg_mail_account"/>
+        <field name="groups" eval="[(4, ref('group_steg_mail_admin'))]"/>
+        <field name="domain_force">[(1, '=', 1)]</field>
+    </record>
+    <record id="rule_folder_member" model="ir.rule">
+        <field name="name">IMAP folders: authorized user</field>
+        <field name="model_id" ref="model_steg_mail_folder"/>
+        <field name="groups" eval="[(4, ref('group_steg_mail_user'))]"/>
+        <field name="domain_force">[('account_id.access_ids.user_id', '=', user.id)]</field>
+    </record>
+    <record id="rule_folder_admin" model="ir.rule">
+        <field name="name">IMAP folders: configuration administrator</field>
+        <field name="model_id" ref="model_steg_mail_folder"/>
+        <field name="groups" eval="[(4, ref('group_steg_mail_admin'))]"/>
+        <field name="domain_force">[(1, '=', 1)]</field>
+    </record>
+    <!-- Global rules: no group can broaden ordinary message access beyond explicit membership. -->
+    <record id="rule_message_member" model="ir.rule">
+        <field name="name">Messages: explicit mailbox membership</field>
+        <field name="model_id" ref="model_steg_mail_message"/>
+        <field name="domain_force">[('account_id.access_ids.user_id', '=', user.id)]</field>
+    </record>
+    <record id="rule_location_member" model="ir.rule">
+        <field name="name">Locations: explicit mailbox membership</field>
+        <field name="model_id" ref="model_steg_mail_message_location"/>
+        <field name="domain_force">[('account_id.access_ids.user_id', '=', user.id)]</field>
+    </record>
+</odoo>
