@@ -34,7 +34,7 @@ class AdvancedSearch(models.Model):
     def _client_advanced_domain(self, filters):
         allowed = {"accounts", "folders", "from", "to", "subject", "body", "date_from", "date_to",
                    "attachment", "filename", "mimetype", "read", "star", "availability",
-                   "direction", "min_kb", "max_kb", "contact_id"}
+                   "direction", "min_kb", "max_kb", "contact_id", "tags", "work_state", "responsible_id"}
         if not isinstance(filters, dict) or set(filters) - allowed:
             raise UserError(_("Invalid advanced search filters."))
         accounts = self._client_accounts()
@@ -123,6 +123,27 @@ class AdvancedSearch(models.Model):
             if value:
                 domain = expression.AND([domain, expression.OR([
                     [("attachment_ids", "any", [(field, "ilike", value)])], [(hint, "ilike", value)]])])
+        tags = _ids(filters, "tags")
+        if tags:
+            valid = self.env["steg.mail.tag"].search([("id", "in", list(tags)), ("account_id", "in", accounts.ids)])
+            if set(valid.ids) != tags:
+                raise AccessError(_("A selected label is unavailable."))
+            domain.append(("thread_id.tag_ids", "in", list(tags)))
+        state = filters.get("work_state", "")
+        if state:
+            from .collaboration import STATE_KEYS
+            if not isinstance(state, str) or state not in STATE_KEYS:
+                raise UserError(_("Invalid conversation state."))
+            domain.append(("thread_id.work_state", "=", state))
+        responsible = filters.get("responsible_id", "")
+        if responsible == "unassigned":
+            domain.append(("thread_id.responsible_id", "=", False))
+        elif responsible not in ("", False):
+            if type(responsible) is not int or responsible <= 0 or responsible not in {
+                u.id for account in accounts for u in account._steg_responsibles()
+            }:
+                raise AccessError(_("A selected responsible user is unavailable."))
+            domain.append(("thread_id.responsible_id", "=", responsible))
         contact_id = filters.get("contact_id", False)
         if contact_id is not False:
             if type(contact_id) is not int or contact_id <= 0:

@@ -1,5 +1,5 @@
 /** @odoo-module **/
-import { Component, onWillStart, useState } from "@odoo/owl";
+import { Component, markup, onWillStart, onWillDestroy, useState } from "@odoo/owl";
 import { patch } from "@web/core/utils/patch";
 import { useService } from "@web/core/utils/hooks";
 import { Wysiwyg } from "@html_editor/wysiwyg";
@@ -11,6 +11,7 @@ import { _t } from "@web/core/l10n/translation";
 import { StegMailClient } from "@steg_mail/mail_client";
 import { RecipientField } from "@steg_mail_send/recipient";
 import { splitRecipients, addressKey, draftToken } from "@steg_mail_send/recipient_utils";
+import { SignatureDialog } from "@steg_mail_send/signatures";
 
 const MESSAGE = "steg.mail.message";
 const DRAFT = "steg.mail.outbox";
@@ -36,17 +37,23 @@ export class Compose extends Component {
     setup() {
         this.orm = useService("orm");
         this.notification = useService("notification");
+        this.collaborationDialog=useService("dialog");
         this.state = useState({
             accountId: this.props.accountId, mode: this.props.mode, token: draftToken(), draftId: this.props.draftId || false,
             sourceId: this.props.sourceId || false, data: { to: "", cc: "", bcc: "", subject: "", body: "", attachments: [] },
             targets: [], target: false, query: "", busy: false, suggesting: false, error: "", initialized: false,
-            editorKey: 0, scheduledAt: "", showSchedule: false, revision: false, signatureNotice: "",
+            editorKey: 0, scheduledAt: "", showSchedule: false, revision: false, signatureNotice: "", signatures: [], legacyEmbedded:false, presenceOthers:[], presenceUnavailable:false,
         });
         this.suggestVersion = 0;
         this.editor = null;
         this.captureSignatureBaseline = true;
         this.signatureBaseline = null;
-        onWillStart(() => this.initialize());
+        this.presenceToken=draftToken();this.presenceTimer=null;this.presenceInFlight=false;this.disposed=false;
+        onWillStart(async()=>{await this.initialize();if(this.state.initialized&&this.isReply){await this.checkPresence();if(!this.disposed)this.presenceTimer=setInterval(()=>this.checkPresence(),25000);}});
+        onWillDestroy(()=>{
+            this.disposed=true;clearInterval(this.presenceTimer);
+            if(this.isReply)this.orm.call(MESSAGE,"compose_reply_presence",[this.state.sourceId,this.presenceToken,"leave"]).catch(()=>{});
+        });
     }
 
     get title() {
@@ -88,11 +95,19 @@ export class Compose extends Component {
                     mode: restored.mode, sourceId: restored.source_id, target: restored.target, revision: restored.revision,
                     scheduledAt: restored.scheduled_at || "", showSchedule: !!restored.scheduled_at });
                 if (restored.target) this.state.targets = [restored.target];
+                this.state.legacyEmbedded=!("signature_html" in restored.data)||restored.data.signature_legacy_embedded===true;
+                if(this.state.legacyEmbedded){
+                    this.state.data.signature_id=0;this.state.data.signature_html="";this.state.data.signature_legacy_embedded=true;
+                    this.state.signatureNotice=_t("An older draft may contain an embedded signature. Remove it manually before selecting another signature.");
+                }
+                const options=await this.orm.call(MESSAGE,"compose_signatures",[this.state.accountId]);
+                this.state.signatures=options.rows;
             } else {
                 const defaults = await this.orm.call(MESSAGE, "compose_defaults", [
                     this.state.accountId, this.state.mode, this.state.sourceId,
                 ]);
                 Object.assign(this.state, { data: defaults.data, sourceId: defaults.source_id, targets: defaults.targets });
+                this.state.signatures=defaults.signatures.rows;
                 if (defaults.targets.length === 1) this.state.target = defaults.targets[0];
             }
             this.state.initialized = true;
@@ -105,31 +120,53 @@ export class Compose extends Component {
         const nextId = Number(ev.target.value);
         if (nextId === this.state.accountId || !this.props.accounts.some(a => a.id === nextId)) return;
         const originalId = this.state.accountId;
-        const untouched = this.signatureBaseline !== null && this.currentHTML() === this.signatureBaseline;
         this.state.busy = true;
         this.state.error = "";
         this.state.suggesting = false;
         ++this.suggestVersion;
         try {
-            const defaults = await this.orm.call(MESSAGE, "compose_defaults", [nextId, "new", false]);
+            const options=await this.orm.call(MESSAGE,"compose_signatures",[nextId]);
             this.state.accountId = nextId;
             this.state.target = false;
             this.state.targets = [];
             this.suppressed = false;
-            if (untouched) {
-                this.captureSignatureBaseline = true;
-                this.signatureBaseline = defaults.data.body_html || textToHTML(defaults.data.body);
-                this.replaceHTML(this.signatureBaseline);
-                this.state.signatureNotice = "";
-            } else {
-                // Preserve deliberate editing and template insertion.
-                this.state.signatureNotice = _t("Your edited message was kept. Review the signature for the selected mailbox.");
-            }
+            this.state.signatures=options.rows;
+            this.state.data.signature_id=options.default_id;
+            this.state.data.signature_html=options.default_html;
+            this.state.signatureNotice=_t("Mailbox changed. The message body was preserved and the mailbox signature was updated.");
         } catch (error) {
             ev.target.value = String(originalId);
             this.state.error = errorText(error);
         } finally { this.state.busy = false; }
         if (this.state.accountId === nextId) await this.suggestTargets();
+    }
+
+    get isReply(){return ["reply","reply_all"].includes(this.state.mode)&&!!this.state.sourceId;}
+    get signaturePreview(){return markup(this.state.data.signature_html||"");}
+    get signatureMissing(){return !!this.state.data.signature_id&&!this.state.signatures.some(s=>s.id===this.state.data.signature_id);}
+    selectSignature(ev){
+        const id=Number(ev.target.value);
+        if(id===this.state.data.signature_id)return;
+        const row=this.state.signatures.find(s=>s.id===id);
+        const apply=()=>{this.state.data.signature_id=row?.id||0;this.state.data.signature_html=row?.html||"";this.state.signatureNotice="";this.state.legacyEmbedded=false;this.state.data.signature_legacy_embedded=false;};
+        if(this.state.legacyEmbedded&&row){
+            ev.target.value=String(this.state.data.signature_id||0);
+            this.collaborationDialog.add(ConfirmationDialog,{body:_t("This older draft may already contain a signature inside the body. Have you removed the old signature manually?"),confirm:apply});
+        }else apply();
+    }
+    openSignatures(){
+        this.collaborationDialog.add(SignatureDialog,{accountId:this.state.accountId,onChanged:options=>{this.state.signatures=options.rows;}});
+    }
+    async checkPresence(){
+        if(!this.isReply||this.disposed)return true;
+        if(this.presenceInFlight)return false;
+        this.presenceInFlight=true;
+        try{
+            const result=await this.orm.call(MESSAGE,"compose_reply_presence",[this.state.sourceId,this.presenceToken,"ping"]);
+            if(!this.disposed){this.state.presenceOthers=result.others;this.state.presenceUnavailable=false;}
+            return true;
+        }catch(e){if(!this.disposed)this.state.presenceUnavailable=true;return false;}
+        finally{this.presenceInFlight=false;}
     }
 
     changeRecipient(field, value) {
@@ -216,8 +253,21 @@ export class Compose extends Component {
     }
     removeFile(index) { this.state.data.attachments.splice(index, 1); }
 
-    async save(queue, schedule = false) {
+    async save(queue, schedule = false, presenceConfirmed = false) {
         if (this.state.busy || this.state.suggesting || !this.state.initialized) return;
+        if(queue&&this.isReply&&!presenceConfirmed){
+            this.state.busy=true;
+            const ok=await this.checkPresence();
+            this.state.busy=false;
+            if(this.disposed)return;
+            if(!ok||this.state.presenceOthers.length){
+                this.collaborationDialog.add(ConfirmationDialog,{body:this.state.presenceOthers.length?
+                    _t("Another colleague is composing a reply to this conversation. Send anyway?"):
+                    _t("Could not verify simultaneous replies. Send anyway?"),
+                    confirm:()=>this.save(queue,schedule,true)});
+                return;
+            }
+        }
         this.state.busy = true;
         this.state.error = "";
         ++this.suggestVersion;

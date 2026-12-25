@@ -47,7 +47,7 @@
                                 <group><field name="sync_enabled"/><field name="sync_since"/><field name="sync_interval"/>
                                     <field name="headers_per_folder"/><field name="folders_per_sync"/><field name="index_attachment_metadata"/>
                                 </group>
-                                <group><field name="cache_days"/><field name="max_preview_mb"/><field name="last_sync"/>
+                                <group><field name="cache_days"/><field name="max_preview_mb"/><field name="eml_export"/><field name="last_sync"/>
                                     <field name="next_sync"/><field name="sync_failures"/><field name="last_error"/>
                                 </group>
                             </group>

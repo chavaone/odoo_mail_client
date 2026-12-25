@@ -1,7 +1,7 @@
 {
     "name": "STEG Mail - Send and Synchronize",
     "summary": "SMTP, drafts, replies, IMAP flags and moves, bidirectional sent-message history",
-    "version": "18.0.0.6.1",
+    "version": "18.0.0.7.0",
     "author": "STEG",
     "license": "AGPL-3",
     "category": "Productivity",
@@ -12,6 +12,8 @@
         "steg_mail_send/static/src/recipient_utils.js",
         "steg_mail_send/static/src/recipient.js",
         "steg_mail_send/static/src/recipient.xml",
+        "steg_mail_send/static/src/signatures.js",
+        "steg_mail_send/static/src/signatures.xml",
         "steg_mail_send/static/src/compose.js",
         "steg_mail_send/static/src/compose.xml",
         "steg_mail_send/static/src/mail_management.js",

@@ -51,9 +51,13 @@
 - Mejora de destinatarios, firmas, navegación y colas; preservación de permisos y de la integración bidireccional del chatter.
 - Pruebas unitarias adicionales y migración de asuntos de borradores. Validación real en Odoo y con proveedor IMAP/SMTP aún pendiente.
 
-## V0.7: colaboración
-- Estados de conversación, etiquetas, notas internas propias del cliente y responsables si se decide incluirlos.
-- Mantener notas fuera de toda respuesta externa y de los seguimientos generales.
+## V0.7 (18.0.0.7.0): colaboración y productividad (implementada para pruebas)
+- Etiquetas por buzón, notas internas, estados y responsables mínimos en conversaciones; clasificación individual/masiva con permisos.
+- Favoritos personales de búsqueda local y nuevos filtros de clasificación.
+- Firmas HTML personales/compartidas por buzón con instantánea en borrador y presencia temporal de reply/reply-all.
+- Previsualización local segura de PDF, imagen raster y texto; exportación EML autorizada con originales diferenciados de copias del chatter.
+- Reglas de clasificación local independientes de escritura IMAP; preservación de la cola y de los controles de permisos.
+- Sin cambios de dependencias ni nuevos addons. Validación Odoo/PostgreSQL/OWL y proveedor real pendiente.
 
 ## V0.8: integraciones y experiencia
 - Filtros favoritos, guardado automático de borradores y otras integraciones que se prioricen.

@@ -29,7 +29,16 @@
                         <field name="move_folder_id" domain="[('account_id','=',account_id),('is_inbox','=',False),('present','=',True),('selectable','=',True)]" options="{'no_create':True}"/>
                         <field name="stop_processing"/>
                     </group>
-                    <div class="text-muted">Only newly indexed Inbox arrivals are processed. Enable automatic rules and IMAP writing on the account. The first MOVE is terminal. Simulate before activating.</div>
+                    <group string="Local conversation classification">
+                        <field name="add_tag_ids" widget="many2many_tags" domain="[('account_id','=',account_id)]" options="{'no_create':True}"/>
+                        <field name="remove_tag_ids" widget="many2many_tags" domain="[('account_id','=',account_id)]" options="{'no_create':True}"/>
+                        <field name="work_state_action"/><field name="overwrite_work_state" invisible="work_state_action=='keep'"/>
+                        <field name="responsible_action"/>
+                        <field name="eligible_responsible_ids" invisible="1"/>
+                        <field name="responsible_id" domain="[('id','in',eligible_responsible_ids)]" invisible="responsible_action!='assign'" options="{'no_create':True}"/>
+                        <field name="overwrite_responsible" invisible="responsible_action!='assign'"/>
+                    </group>
+                    <div class="text-muted">Only newly indexed Inbox arrivals are processed. Enable automatic rules on the account. IMAP writing is only required for remote actions. The first MOVE is terminal. Simulate before activating.</div>
                 </sheet>
             </form>
         </field>
@@ -37,7 +46,7 @@
     <record id="view_mail_rule_job_list" model="ir.ui.view">
         <field name="name">steg.mail.rule.job.list</field><field name="model">steg.mail.rule.job</field>
         <field name="arch" type="xml">
-            <list create="0" edit="0" delete="0"><field name="create_date"/><field name="account_id"/><field name="state"/><field name="matched"/><field name="diagnostic"/></list>
+            <list create="0" edit="0" delete="0"><field name="create_date"/><field name="account_id"/><field name="state"/><field name="matched"/><field name="local_result"/><field name="diagnostic"/></list>
         </field>
     </record>
     <record id="action_mail_rule" model="ir.actions.act_window">

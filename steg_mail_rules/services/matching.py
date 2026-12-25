@@ -23,9 +23,13 @@ def combines(results, logic):
 
 def plan_actions(rules):
     """Later matching flags win; first move is terminal for the source UID."""
-    result = {"seen": None, "star": None, "move": False, "matched": []}
+    result = {"seen": None, "star": None, "move": False, "matched": [], "classifications": []}
     for rule in rules:
         result["matched"].append(rule["name"])
+        local = rule.get("classification") or {}
+        if local.get("add") or local.get("remove") or local.get("state") is not None or (
+                "responsible" in local and local.get("responsible") is not None):
+            result["classifications"].append(local)
         if rule.get("seen") is not None:
             result["seen"] = rule["seen"]
         if rule.get("star") is not None:

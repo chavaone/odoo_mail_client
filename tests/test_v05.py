@@ -92,5 +92,5 @@ class RuleTests(unittest.TestCase):
     def test_priority_and_move_terminal(self):
         plan = matching.plan_actions([{"name":"first", "seen":True}, {"name":"second", "seen":False, "star":True, "move":7},
                                       {"name":"never", "move":9}])
-        self.assertEqual(plan, {"seen":False, "star":True, "move":7, "matched":["first","second"]})
+        self.assertEqual(plan, {"seen":False, "star":True, "move":7, "matched":["first","second"], "classifications":[]})
         self.assertEqual(matching.plan_actions([{"name":"stop", "stop":True}, {"name":"never","move":9}])["move"], False)

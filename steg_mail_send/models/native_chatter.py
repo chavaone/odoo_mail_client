@@ -31,6 +31,7 @@ class Outbox(models.Model):
         # user's document write access merely because the worker is privileged.
         policy, doc = caller._target(self.account_id, self.document_model, self.document_id)
         data = self.data
+        combined_text, combined_html = outgoing.combined_body(data)
         status = _("Sent email") if self.state == "sent" else _("Email partially accepted by SMTP")
         files = ", ".join(item["name"] for item in data.get("attachments", []))
         # No BCC in published content. Attachments are retained only in the
@@ -41,7 +42,7 @@ class Outbox(models.Model):
         if data.get("cc"):
             content += "<br/>%s: %s" % (html.escape(_("Cc")), html.escape(data["cc"]))
         content += "</p><p><strong>%s</strong></p><div>%s</div>" % (
-            html.escape(data.get("subject", "")), richtext.sanitize(data["body_html"]) if data.get("body_html") else richtext.plain_to_html(data.get("body", "")))
+            html.escape(data.get("subject", "")), richtext.sanitize(combined_html) if combined_html else richtext.plain_to_html(combined_text))
         if files:
             content += "<p>%s: %s</p>" % (html.escape(_("Attachments in mailbox")), html.escape(files))
         # Direct mail.message creation is a historical entry, not message_post:

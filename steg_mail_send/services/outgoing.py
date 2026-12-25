@@ -83,6 +83,22 @@ def normalized(data, require_recipient=False):
         body = richtext.to_plain(body_html)
         if len(body) > MAX_BODY:
             raise ComposeError("Plain alternative is too large.")
+    # The chosen signature is a private draft snapshot, not a live reference.
+    legacy_embedded = data.get("signature_legacy_embedded", False)
+    if type(legacy_embedded) is not bool:
+        raise ComposeError("Invalid signature metadata.")
+    signature_id = data.get("signature_id", 0)
+    if type(signature_id) is not int or signature_id < -1:
+        raise ComposeError("Invalid signature selection.")
+    signature = data.get("signature_html", "")
+    if not isinstance(signature, str) or len(signature) > 16000:
+        raise ComposeError("Invalid or oversized signature.")
+    try:
+        signature = richtext.sanitize(signature) if signature else ""
+    except (ValueError, TypeError) as exc:
+        raise ComposeError(str(exc)) from None
+    if len(signature) > 16000 or len(body) + len(richtext.to_plain(signature)) + (2 if signature else 0) > MAX_BODY:
+        raise ComposeError("Message with signature is too large.")
     attachments, size = [], 0
     files = data.get("attachments", [])
     if not isinstance(files, list) or len(files) > 10:
@@ -104,11 +120,24 @@ def normalized(data, require_recipient=False):
             raise ComposeError("Total attachments exceed 5 MB.")
         attachments.append({"name": name, "data": base64.b64encode(raw).decode("ascii")})
     return {"to": ", ".join(to), "cc": ", ".join(cc), "bcc": ", ".join(bcc),
-            "subject": subject, "body": body, "body_html": body_html, "attachments": attachments}
+            "subject": subject, "body": body, "body_html": body_html, "attachments": attachments,
+            "signature_id": signature_id, "signature_html": signature, "signature_legacy_embedded": legacy_embedded}
 
 
 def build(sender, data, message_id=None, references=(), in_reply_to=None, send_date=None):
     return _build_normalized(sender, normalized(data, require_recipient=True), message_id, references, in_reply_to, send_date)
+
+
+def combined_body(data):
+    """Serialize a signature snapshot once, for both SMTP and chatter."""
+    body, body_html = data.get("body", ""), data.get("body_html", "")
+    signature = data.get("signature_html", "")
+    if signature:
+        body += "\n\n" + richtext.to_plain(signature)
+        body_html = (body_html or richtext.plain_to_html(data["body"])) + "<p><br/></p>" + signature
+        if len(body_html) > richtext.MAX_HTML:
+            raise ComposeError("HTML with signature is too large.")
+    return body, body_html
 
 
 def _build_normalized(sender, data, message_id=None, references=(), in_reply_to=None, send_date=None):
@@ -133,9 +162,10 @@ def _build_normalized(sender, data, message_id=None, references=(), in_reply_to=
         msg["References"] = " ".join(ids)
     if in_reply_to and safe_ids.fullmatch(in_reply_to) and len(in_reply_to) <= 512:
         msg["In-Reply-To"] = in_reply_to
-    msg.set_content(data["body"])
-    if data["body_html"]:
-        msg.add_alternative(data["body_html"], subtype="html")
+    body, body_html = combined_body(data)
+    msg.set_content(body)
+    if body_html:
+        msg.add_alternative(body_html, subtype="html")
     for item in data["attachments"]:
         msg.add_attachment(base64.b64decode(item["data"]), maintype="application", subtype="octet-stream",
                            filename=item["name"])

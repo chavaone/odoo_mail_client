@@ -17,7 +17,7 @@ class Folder(models.Model):
     def _steg_new_inbox_locations(self, locations):
         result = super()._steg_new_inbox_locations(locations)
         account = self.account_id.sudo()
-        if account.rules_enabled and account.imap_write_enabled and self.env["steg.mail.rule"].sudo().search_count([
+        if account.rules_enabled and self.env["steg.mail.rule"].sudo().search_count([
                 ("account_id", "=", account.id), ("active", "=", True)], limit=1):
             Job = self.env["steg.mail.rule.job"].sudo()
             existing = Job.search([("location_id", "in", locations.ids)]).mapped("location_id").ids
@@ -36,10 +36,11 @@ class RuleJob(models.Model):
     account_id = fields.Many2one("steg.mail.account", required=True, index=True, ondelete="cascade")
     location_id = fields.Many2one("steg.mail.message.location", required=True, index=True, ondelete="cascade")
     state = fields.Selection([("pending", "Pending"), ("processing", "Processing / verify if interrupted"),
-                              ("done", "Done"), ("skipped", "Skipped"), ("failed", "Failed"),
+                              ("done", "Done"), ("partial", "Local actions processed; remote actions skipped"), ("skipped", "Skipped"), ("failed", "Failed"),
                               ("uncertain", "Uncertain")], default="pending", required=True, index=True)
     matched = fields.Char()
     diagnostic = fields.Char()
+    local_result = fields.Char()
 
     def init(self):
         super().init()
@@ -82,7 +83,7 @@ class RuleJob(models.Model):
     def _process(self):
         self.ensure_one()
         account, loc = self.account_id, self.location_id
-        if (not account.active or not account.sync_enabled or not account.rules_enabled or not account.imap_write_enabled
+        if (not account.active or not account.sync_enabled or not account.rules_enabled
                 or loc.account_id != account or not loc.remote_present or loc.is_deleted or not loc.folder_id.is_inbox or not loc.folder_id.present
                 or loc.folder_id.uidvalidity != loc.uidvalidity):
             self.write({"state": "skipped", "diagnostic": _("Rule processing disabled or source no longer current.")})
@@ -110,13 +111,34 @@ class RuleJob(models.Model):
         if not matches:
             self.write({"state": "skipped", "diagnostic": _("No authorized rule matched.")})
             return True
-        destination = self.env["steg.mail.folder"].sudo().browse(plan["move"]).exists() if plan["move"] else False
-        if plan["move"] and (not destination or destination.account_id != account or destination.is_inbox
+        remote_requested = plan["seen"] is not None or plan["star"] is not None or bool(plan["move"])
+        local_actions = plan["classifications"]
+        destination = self.env["steg.mail.folder"].sudo().browse(plan["move"]).exists() if plan["move"] and account.imap_write_enabled else False
+        if plan["move"] and account.imap_write_enabled and (not destination or destination.account_id != account or destination.is_inbox
                              or not destination.present or not destination.selectable):
             self.write({"state": "failed", "diagnostic": _("Destination folder unavailable. No action performed.")})
             return True
-        if plan["seen"] is None and plan["star"] is None and not destination:
+        thread = loc.message_id._canonical().thread_id
+        if local_actions:
+            try:
+                # Validate all planned local actions before changing anything.
+                if not thread:
+                    raise UserError(_("Conversation unavailable."))
+                for action in local_actions:
+                    thread._steg_apply_classification(**action, validate_only=True)
+                with self.env.cr.savepoint():
+                    changed = sum(thread._steg_apply_classification(**action) for action in local_actions)
+                self.local_result = _("Processed %(n)s local classification action(s); %(changed)s changed values.",
+                                      n=len(local_actions), changed=changed)
+            except (AccessError, UserError):
+                self.write({"state": "failed", "diagnostic": _("Local classification authorization or configuration changed. No action performed.")})
+                return True
+        if not remote_requested:
             self.state = "done"
+            return True
+        if not account.imap_write_enabled:
+            self.write({"state":"partial" if local_actions else "skipped",
+                        "diagnostic": _("IMAP writing is disabled; remote actions skipped.")})
             return True
         # Each operation verifies UIDVALIDITY and UID. Only the supported
         # allowlisted flags and UID MOVE are used. No permanent deletion.
@@ -142,5 +164,5 @@ class RuleJob(models.Model):
                     destination.last_attempt = False
             self.state = "done"
         except transport.MailError as exc:
-            self.write({"state": "uncertain" if attempted else "failed", "diagnostic": str(exc)})
+            self.write({"state": "uncertain" if attempted else "partial" if local_actions else "failed", "diagnostic": str(exc)})
         return True

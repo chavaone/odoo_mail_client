@@ -29,3 +29,34 @@ class TestRuleQueue(TransactionCase):
         self.assertEqual(jobs.location_id.uid,"0000000101")
         self.assertTrue(jobs._process())  # Stop-only rule does not contact IMAP.
         self.assertEqual(jobs.state,"done")
+
+    def test_local_rule_without_imap_write(self):
+        admin = self.env["res.users"].with_context(no_reset_password=True).create({
+            "name":"Local rules admin","login":"steg-v07-local-rule-admin",
+            "groups_id":[(6,0,[self.env.ref("steg_mail.group_steg_mail_admin").id])]})
+        account = self.env["steg.mail.account"].sudo().create({
+            "name":"Local rules","email":"local@example.invalid","imap_host":"mail.example.invalid",
+            "imap_login":"local","imap_secret_env":"STEG_MAIL_SECRET_TEST","sync_enabled":True,
+            "imap_write_enabled":False,"rules_enabled":True,
+            "access_ids":[(0,0,{"user_id":admin.id,"role":"manager"})]})
+        folder=self.env["steg.mail.folder"].sudo().create({
+            "account_id":account.id,"name":"INBOX","wire_key":"SU5CT1g=","is_inbox":True,
+            "uidvalidity":"0000000001","baseline_uid":"0000000000"})
+        Message=self.env["steg.mail.message"].with_user(admin)
+        tag=Message.mailbox_tag_save(account.id,False,"Legal","#047857")
+        self.env["steg.mail.rule"].with_user(admin).create({
+            "name":"Classify query","account_id":account.id,"active":True,
+            "condition_ids":[(0,0,{"field":"subject","operator":"contains","value":"query"})],
+            "add_tag_ids":[(6,0,[tag])],"work_state_action":"pending","responsible_action":"assign","responsible_id":admin.id})
+        session=MagicMock()
+        flags={"is_seen":False,"is_flagged":False,"is_deleted":False}
+        session.headers.return_value={1:({"subject":"New query","size_bytes":10,"message_id_header":"<local@example.invalid>"},flags)}
+        folder._index_headers(session,"0000000001",[1],{})
+        jobs=self.env["steg.mail.rule.job"].sudo().search([("account_id","=",account.id)])
+        self.assertEqual(len(jobs),1)
+        self.assertTrue(jobs._process())
+        self.assertEqual(jobs.state,"done")
+        thread=jobs.location_id.message_id.thread_id
+        self.assertEqual(thread.tag_ids.ids,[tag])
+        self.assertEqual(thread.work_state,"pending")
+        self.assertEqual(thread.responsible_id,admin)

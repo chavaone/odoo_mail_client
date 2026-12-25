@@ -39,6 +39,22 @@
                 <div class="col-md-3"><label class="form-label">Direction</label><select class="form-select" t-model="state.filters.direction"><option value="">Any</option><option value="sent">Sent</option><option value="not_sent">Not indexed as sent</option></select></div>
                 <div class="col-md-6"><label class="form-label">Minimum KB</label><input class="form-control" type="number" min="0" max="2097151" t-model="state.filters.min_kb"/></div>
                 <div class="col-md-6"><label class="form-label">Maximum KB</label><input class="form-control" type="number" min="0" max="2097151" t-model="state.filters.max_kb"/></div>
+                <div class="col-md-6"><label class="form-label">Conversation labels (any selected)</label>
+                    <div class="border rounded p-2 overflow-auto" style="max-height:140px">
+                        <label class="d-block" t-foreach="tags" t-as="tag" t-key="tag.id">
+                            <input type="checkbox" class="form-check-input me-2" t-att-checked="state.filters.tags.includes(tag.id)" t-on-change="ev=>this.toggle('tags',tag.id,ev.target.checked)"/>
+                            <t t-esc="tag.label"/>
+                        </label>
+                    </div>
+                </div>
+                <div class="col-md-3"><label class="form-label">Conversation state</label><select class="form-select" t-model="state.filters.work_state">
+                    <option value="">Any</option><option t-foreach="props.workStates || []" t-as="s" t-key="s.id" t-att-value="s.id" t-esc="s.name"/>
+                </select></div>
+                <div class="col-md-3"><label class="form-label">Responsible</label><select class="form-select" t-on-change="changeResponsible">
+                    <option value="" t-att-selected="!state.filters.responsible_id">Any</option>
+                    <option value="unassigned" t-att-selected="state.filters.responsible_id==='unassigned'">Unassigned</option>
+                    <option t-foreach="responsibles" t-as="u" t-key="u.id" t-att-value="u.id" t-att-selected="state.filters.responsible_id===u.id" t-esc="u.name"/>
+                </select></div>
                 <div t-if="props.contactSearch" class="col-12">
                     <label class="form-label">Associated contact or affiliate</label>
                     <div t-if="state.filters.contact_id" class="d-flex align-items-center gap-2 mb-1">

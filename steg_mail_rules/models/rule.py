@@ -2,6 +2,7 @@ from odoo import _, api, fields, models
 from odoo.exceptions import AccessError, ValidationError, UserError
 
 from odoo.addons.steg_mail_partner.models.address import extract_addresses
+from odoo.addons.steg_mail.models.collaboration import STATES
 from ..services import matching
 
 ADMIN = "steg_mail.group_steg_mail_admin"
@@ -32,6 +33,20 @@ class Rule(models.Model):
     star_action = fields.Selection([("keep", "Do not change"), ("star", "Star"), ("unstar", "Unstar")],
                                    required=True, default="keep")
     stop_processing = fields.Boolean(default=False)
+    add_tag_ids = fields.Many2many("steg.mail.tag", "steg_mail_rule_add_tag_rel", "rule_id", "tag_id")
+    remove_tag_ids = fields.Many2many("steg.mail.tag", "steg_mail_rule_remove_tag_rel", "rule_id", "tag_id")
+    work_state_action = fields.Selection([("keep", "Do not change")] + STATES, default="keep", required=True)
+    overwrite_work_state = fields.Boolean(default=False, help="Otherwise set only an unclassified conversation.")
+    responsible_action = fields.Selection([("keep", "Do not change"), ("assign", "Assign"), ("clear", "Unassign")],
+                                         default="keep", required=True)
+    responsible_id = fields.Many2one("res.users", ondelete="restrict")
+    overwrite_responsible = fields.Boolean(default=False, help="Otherwise assign only when unassigned.")
+    eligible_responsible_ids = fields.Many2many("res.users", compute="_compute_eligible_responsible")
+    @api.depends("account_id")
+    def _compute_eligible_responsible(self):
+        for rec in self:
+            rec.eligible_responsible_ids = rec.account_id._steg_responsibles() if rec.account_id else self.env["res.users"]
+
 
     @api.model
     def _assert_account(self, account_id):
@@ -65,14 +80,24 @@ class Rule(models.Model):
             self._assert_owner()
         return super().unlink()
 
-    @api.constrains("account_id", "move_folder_id", "active", "condition_ids", "seen_action", "star_action", "stop_processing")
+    @api.constrains("account_id", "move_folder_id", "active", "condition_ids", "seen_action", "star_action", "stop_processing",
+                    "add_tag_ids", "remove_tag_ids", "work_state_action", "responsible_action", "responsible_id")
     def _check_rule(self):
         for rec in self:
             if rec.move_folder_id and (rec.move_folder_id.account_id != rec.account_id or rec.move_folder_id.is_inbox):
                 raise ValidationError(_("Choose a non-INBOX destination in the same mailbox."))
             if rec.active and (not rec.condition_ids or len(rec.condition_ids) > 20):
                 raise ValidationError(_("An active rule requires 1–20 conditions."))
-            if rec.active and not (rec.move_folder_id or rec.seen_action != "keep" or rec.star_action != "keep" or rec.stop_processing):
+            if any(t.account_id != rec.account_id for t in (rec.add_tag_ids | rec.remove_tag_ids)):
+                raise ValidationError(_("Choose labels from the same mailbox."))
+            if rec.add_tag_ids & rec.remove_tag_ids:
+                raise ValidationError(_("A rule cannot add and remove the same label."))
+            if rec.active and any(not t.active for t in rec.with_context(active_test=False).add_tag_ids):
+                raise ValidationError(_("An active rule cannot add an archived label."))
+            if rec.responsible_action == "assign" and (not rec.responsible_id or rec.responsible_id not in rec.account_id._steg_responsibles()):
+                raise ValidationError(_("Choose an authorized responsible user."))
+            if rec.active and not (rec.move_folder_id or rec.seen_action != "keep" or rec.star_action != "keep" or rec.stop_processing
+                or rec.add_tag_ids or rec.remove_tag_ids or rec.work_state_action != "keep" or rec.responsible_action != "keep"):
                 raise ValidationError(_("An active rule requires an action."))
 
     def _actor_authorized(self):
@@ -96,7 +121,15 @@ class Rule(models.Model):
         self.ensure_one()
         return {"name": self.name, "seen": {"read": True, "unread": False}.get(self.seen_action),
                 "star": {"star": True, "unstar": False}.get(self.star_action),
-                "move": self.move_folder_id.id or False, "stop": self.stop_processing}
+                "move": self.move_folder_id.id or False, "stop": self.stop_processing,
+                "classification": {
+                    "add": self.with_context(active_test=False).add_tag_ids.ids,
+                    "remove": self.with_context(active_test=False).remove_tag_ids.ids,
+                    "state": self.work_state_action if self.work_state_action != "keep" else None,
+                    "responsible": self.responsible_id.id if self.responsible_action == "assign" else False if self.responsible_action == "clear" else None,
+                    "only_unclassified": not self.overwrite_work_state,
+                    "only_unassigned": self.responsible_action == "assign" and not self.overwrite_responsible,
+                }}
 
     def action_simulate(self):
         self.ensure_one()

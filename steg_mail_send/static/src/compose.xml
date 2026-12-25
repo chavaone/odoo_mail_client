@@ -11,6 +11,11 @@
                                 t-att-selected="a.id === state.accountId" t-esc="a.email"/>
                     </select>
                 </label>
+                <div t-if="state.presenceOthers.length" class="alert alert-warning py-2 mb-0">
+                    <i class="fa fa-exclamation-triangle"/> Other colleagues are writing a reply:
+                    <span t-esc="state.presenceOthers.map(u=>u.name).join(', ')"/>
+                </div>
+                <div t-elif="state.presenceUnavailable" class="small text-warning">Simultaneous reply detection unavailable.</div>
                 <div t-if="state.signatureNotice" class="small text-warning" t-esc="state.signatureNotice"/>
                 <RecipientField label="'To'" value="state.data.to || ''" accountId="state.accountId" disabled="state.busy"
                     onChange="value => this.changeRecipient('to',value)" onBlur="() => this.suggestTargets()"/>
@@ -25,6 +30,19 @@
                 <div class="border rounded">
                     <Wysiwyg t-key="state.editorKey" config="richConfig" toolbar="true" contentClass="'p-3'" style="'min-height: 220px;'" onLoad.bind="onEditorLoad"/>
                 </div>
+                <div class="border rounded p-2">
+                    <div class="d-flex align-items-center gap-2">
+                        <label class="form-label mb-0">Signature</label>
+                        <select class="form-select form-select-sm" t-on-change="selectSignature" t-att-disabled="state.busy">
+                            <option value="0" t-att-selected="!state.data.signature_id">No signature</option>
+                            <option t-if="signatureMissing" t-att-value="state.data.signature_id" selected="selected">Saved signature snapshot</option>
+                            <option t-foreach="state.signatures" t-as="s" t-key="s.id" t-att-value="s.id" t-att-selected="state.data.signature_id===s.id" t-esc="s.name"/>
+                        </select>
+                        <button class="btn btn-sm btn-outline-secondary text-nowrap" t-on-click="openSignatures" t-att-disabled="state.busy">Manage</button>
+                    </div>
+                    <div t-if="state.data.signature_html" class="steg-mail-safe-html small mt-2" t-out="signaturePreview"/>
+                    <div class="small text-muted mt-1">The signature is appended once to the message, including replies, and saved with the draft.</div>
+                </div>
                 <div class="d-flex flex-wrap gap-2 align-items-center">
                     <label class="btn btn-outline-secondary btn-sm mb-0"><i class="fa fa-paperclip"/> Attach files
                         <input type="file" multiple="multiple" class="d-none" t-on-change="addFiles" t-att-disabled="state.busy"/>
@@ -33,7 +51,7 @@
                         <t t-esc="file.name"/> <button class="btn btn-sm p-0" type="button" t-on-click="() => this.removeFile(file_index)" title="Remove attachment"><i class="fa fa-times"/></button>
                     </span>
                 </div>
-                <div t-if="state.mode === 'forward'" class="small text-muted">Original files are not included automatically. <button class="btn btn-link btn-sm" t-on-click="attachOriginal" t-att-disabled="state.busy">Attach complete original (.eml)</button></div>
+                <div t-if="state.mode === 'forward'" class="small text-muted">Original files are not included automatically. <button t-if="account?.can_eml" class="btn btn-link btn-sm" t-on-click="attachOriginal" t-att-disabled="state.busy">Attach complete original (.eml)</button></div>
                 <div t-if="account?.can_publish" class="border rounded p-3 mt-2">
                     <div class="fw-semibold">Native chatter history</div>
                     <div t-if="state.target" class="d-flex align-items-center gap-2 mt-2">

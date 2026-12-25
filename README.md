@@ -1,10 +1,10 @@
 # STEG Mail / Odoo Mail Client
 
-Aplicación de correo para Odoo 18 Community. **v0.6.1 de mantenimiento (18.0.0.6.1)**.
+Aplicación de correo para Odoo 18 Community. **v0.7 de pruebas (18.0.0.7.0)**.
 Consulte [ROADMAP.md](ROADMAP.md) para el plan, incluida la integración con chatter.
 Licencia AGPL-3.0.
 
-## Qué hace el núcleo (v0.1–v0.6)
+## Qué hace el núcleo (v0.1–v0.7)
 
 - Cliente OWL de tres paneles integrado en el backend de Odoo, con navegación adaptativa a pantallas estrechas.
 - Bandeja de entrada unificada, lista de cuentas y carpetas/subcarpetas, enviados, no leídos y destacados, indexación y paginación.
@@ -15,6 +15,118 @@ Licencia AGPL-3.0.
 - Reconciliación de mensajes por huella SHA-256 del mensaje RFC completo al consultarlo. Las ubicaciones IMAP se conservan; las referencias antiguas siguen resolviendo al mensaje canónico. No fusiona por Message-ID ni entre cuentas.
 - Cuentas IMAP con TLS verificado (TLS implícito o STARTTLS), autorización explícita por cuenta, registro de sincronización, caché configurable.
 - El núcleo sin el addon de envío sigue siendo **de solo lectura respecto a IMAP**. El addon opcional v0.4 activa SMTP y operaciones IMAP explícitas por cuenta.
+
+## v0.7 — colaboración y productividad
+
+Actualización de los siete addons existentes; no hay addons adicionales ni servicios externos.
+La clasificación pertenece a la conversación de una cuenta, no a una ubicación IMAP
+ni a todos los correos del mismo contacto. Los registros existentes quedan sin clasificar,
+sin responsable y sin notas/etiquetas hasta que los usuarios actúen o lleguen correos nuevos.
+
+### Etiquetas, notas, clasificación y favoritos (steg_mail)
+
+- Los gestores de cada buzón pueden crear, renombrar, colorear y archivar etiquetas
+  desde el icono de etiquetas del buzón. Cada catálogo es independiente; no se
+  sincronizan etiquetas IMAP. Mover un correo no elimina su clasificación local.
+  Las etiquetas archivadas se conservan en su historial, pero no se pueden añadir.
+- Pulsar **Classify conversation** en el detalle o **Classify** en el listado para
+  seleccionar conversaciones de una sola cuenta y añadir/quitar etiquetas, cambiar
+  estado o responsable. Los responsables deben ser usuarios internos activos con
+  pertenencia Editor/Manager y acceso al cliente. No se concede acceso al asignar.
+  Los cinco estados son sin clasificar, pendiente, en trámite, esperando respuesta,
+  resuelta. No hay un panel Kanban ni reparto automático de carga.
+- Las notas son texto plano interno. Lectores autorizados las consultan y
+  Editores/Managers escriben. El autor edita las suyas y un gestor puede retirar
+  una nota; queda una marca de retirada sin el texto. No se copian al chatter,
+  a la respuesta, a las plantillas ni a un archivo EML. En fusiones de conversaciones
+  se unen las etiquetas y se mueven las notas; si chocan estados/responsables,
+  se conserva el del registro canónico salvo que esté sin clasificar/sin asignar.
+- Los favoritos son personales, guardan la búsqueda local actualmente aplicada
+  (modo, cuenta, carpeta, texto, agrupación y filtros avanzados), se pueden
+  reemplazar, ordenar y eliminar. No se guardan búsquedas remotas. Un favorito
+  con cuenta/carpeta/etiqueta explícita que ya no está disponible falla sin
+  ensanchar silenciosamente la búsqueda. El filtro por varias etiquetas usa OR.
+  Los favoritos no son consultas Python/SQL arbitrarias.
+- La selección para clasificación local es independiente de las operaciones
+  masivas IMAP y no requiere tener habilitada la escritura remota.
+
+### Firmas y presencia de respuesta (steg_mail_send)
+
+- El compositor incluye selector de firma y gestor de firmas HTML personales
+  por usuario/buzón y compartidas por buzón. Sólo gestores pueden editar las
+  compartidas. Prioridad: selección expresa, personal predeterminada de esa
+  cuenta, compartida predeterminada, firma original configurada en la cuenta,
+  o sin firma. Las firmas se archivan, no se borran de correos anteriores.
+- La firma es una sección separada del editor y se incorpora una única vez al
+  final del cuerpo al construir el MIME (también en las respuestas, después
+  del texto citado si éste sigue en el editor). La instantánea se guarda con el
+  borrador y se publica en el historial autorizado del chatter junto con el
+  cuerpo. Cambiar cuenta o firma no sobrescribe el texto ni las plantillas.
+  Los borradores de v0.6.1 mantienen la firma que ya tuvieran dentro del cuerpo;
+  se avisa de que debe retirarse manualmente antes de seleccionar una nueva.
+  Los correos previamente programados no se reconstruyen ni cambian.
+- Las respuestas/reply-all abiertas registran una presencia efímera privada por
+  conversación, usuario y sesión (actualización cada 25 segundos, caducidad a los
+  90 segundos). Se avisa de otros usuarios redactando y se comprueba de nuevo al
+  encolar; el usuario puede decidir continuar. No es un bloqueo exclusivo ni
+  detecta otros clientes de correo o el compositor nativo del chatter. No se
+  comparte contenido del borrador y se limpia la presencia caducada por cron.
+
+### Adjuntos y archivos EML (steg_mail)
+
+- Botón de previsualización para PDF, PNG/JPEG/GIF/WebP y TXT/CSV (texto).
+  Se comprueban tipo, firma binaria, tamaño y dimensiones de imágenes; máximo
+  de 12 MB por previsualización, 512 KB para texto y límite de píxeles además
+  del límite configurado de descarga del mensaje completo. El PDF se procesa
+  con la biblioteca PDF.js incluida en Odoo 18, en canvas, sin enlaces,
+  anotaciones, formularios ni evaluación dinámica. No se envían ficheros a
+  terceros, ni se abren HTML/SVG activos. Office, OpenDocument, archivos
+  comprimidos y formatos desconocidos sólo se descargan; no se instala un
+  conversor de documentos. El visor PDF requiere validar el asset y su worker
+  en la instalación real de Odoo y puede fallar en documentos incompatibles.
+- Configurar **EML export** en cada cuenta: deshabilitado, editores/gestores
+  (por defecto, coherente con la posibilidad de reenviar el original en v0.6),
+  o todos los miembros. Esta política también se aplica a adjuntar el original
+  al reenviar desde el cliente. Se devuelve el MIME completo tal como se obtuvo,
+  con su hash comprobado si se conoce. No se exportan originales con cabeceras
+  Bcc/Resent-Bcc o cabeceras no fiables, ni se inventan los datos faltantes.
+  Un correo solamente almacenado como copia generada del chatter se identifica
+  como tal en el nombre del archivo. Los mensajes sin MIME disponible no pueden
+  exportarse. Ni las notas internas ni la clasificación se incluyen en el EML.
+
+### Reglas locales (steg_mail_rules)
+
+- Añadir/quitar etiquetas, asignar/quitar responsable y cambiar estado, con
+  opciones de no sustituir un estado o responsable existentes por defecto.
+  Se mantiene el orden de reglas, condiciones, simulación y primera operación
+  MOVE terminal. Las acciones locales se procesan en ese orden y sin depender
+  de la opción IMAP write. Si una regla también tiene acciones remotas y la
+  escritura no está habilitada, se registran como omitidas. La cola valida
+  permisos y destinos; los fallos remotos pueden generar resultados parciales
+  o inciertos, nunca se repiten automáticamente operaciones remotas ambiguas.
+  Se conservan las reglas anteriores y sólo se aplican a llegadas nuevas.
+- Consultar el historial de ejecuciones para distinguir clasificación local y
+  estado remoto. La simulación sigue mostrando coincidencias sin escribir datos.
+
+### Actualizar desde v0.6.1
+
+1. Hacer copia de seguridad de base y filestore. Actualizar el repositorio y
+   los addons instalados a 18.0.0.7.0; si están los siete:
+   ```bash
+   odoo -d odoo_test_mail --addons-path=/path/odoo/addons,/path/this/repository -u steg_mail,steg_mail_partner,steg_mail_chatter,steg_mail_send,steg_mail_template,steg_mail_rules,steg_mail_notify --stop-after-init
+   ```
+2. Reiniciar Odoo y recargar los assets del navegador. La actualización crea los
+   nuevos modelos y campos mediante el ORM. No modifica mensajes históricos,
+   ni reenvía correo, ni reconstruye borradores o SMTP programados.
+3. Revisar roles, etiquetas, firma predeterminada y política EML de cada cuenta.
+   Probar dos usuarios simultáneos, revocación de permisos, exportación y vista
+   previa, clasificación en lote y una regla sin escritura IMAP; comprobar
+   plantilla, firma y publicación en chatter en ambos sentidos.
+4. Pruebas ejecutadas: 72 Python de biblioteca estándar y 4 Node para las
+   utilidades de destinatarios, además de sintaxis/archivos/manifiestos. Hay
+   nuevos tests ORM para etiquetas, notas, favoritos, firma, presencia y reglas.
+   No se ha ejecutado una instalación real de Odoo 18, PostgreSQL, assets OWL o
+   correo IMAP/SMTP; los tests ORM se entregan preparados, no ejecutados.
 
 ## v0.6.1 — mantenimiento y optimización
 

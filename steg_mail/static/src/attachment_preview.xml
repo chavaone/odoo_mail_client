@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+    <t t-name="steg_mail.AttachmentPreview">
+        <Dialog title="title" size="'xl'">
+            <div t-if="state.error" class="alert alert-warning" t-esc="state.error"/>
+            <div t-if="state.busy" class="text-muted">Loading preview…</div>
+            <div t-elif="state.kind === 'pdf'" class="text-center">
+                <div class="d-flex justify-content-center align-items-center gap-2 mb-2">
+                    <button class="btn btn-outline-secondary" t-on-click="()=>this.renderPage(state.page-1)" t-att-disabled="state.page&lt;=1 or state.renderBusy">Previous</button>
+                    <span><t t-esc="state.page"/> / <t t-esc="state.pages"/></span>
+                    <button class="btn btn-outline-secondary" t-on-click="()=>this.renderPage(state.page+1)" t-att-disabled="state.page>=state.pages or state.renderBusy">Next</button>
+                </div>
+                <div class="overflow-auto" style="max-height:65vh"><canvas t-ref="pdfCanvas" style="max-width:100%;height:auto"/></div>
+                <div t-if="state.renderBusy" class="text-muted">Rendering page…</div>
+            </div>
+            <pre t-elif="state.kind === 'text/plain'" class="p-3 bg-light overflow-auto" style="max-height:65vh;white-space:pre-wrap" t-esc="state.text"/>
+            <div t-elif="state.url" class="text-center"><img t-att-src="state.url" alt="Attachment preview" style="max-width:100%;max-height:65vh;object-fit:contain"/></div>
+            <t t-set-slot="footer">
+                <a class="btn btn-primary" t-att-href="downloadUrl" download="download">Download original</a>
+                <button class="btn btn-secondary" t-on-click="props.close">Close</button>
+            </t>
+        </Dialog>
+    </t>
+</templates>

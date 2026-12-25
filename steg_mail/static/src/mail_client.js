@@ -6,11 +6,14 @@ import { useService } from "@web/core/utils/hooks";
 import { _t } from "@web/core/l10n/translation";
 
 import { AdvancedSearch } from "@steg_mail/advanced_search";
+import { LabelManager, ClassifyDialog, NotePanel, FavoriteDialog } from "@steg_mail/collaboration";
+import { AttachmentPreview } from "@steg_mail/attachment_preview";
 
 const MODEL = "steg.mail.message";
 
 export class StegMailClient extends Component {
     static template = "steg_mail.MailClient";
+    static components = { NotePanel };
 
     setup() {
         this.orm = useService("orm");
@@ -19,7 +22,7 @@ export class StegMailClient extends Component {
         this.notification = useService("notification");
         this.state = useState({
             accounts: [], canConfigure: false, inboxUnread: 0,
-            advanced: false, contactSearch: false, bulkMode: false, selectedRows: [],
+            advanced: false, contactSearch: false, bulkMode: false, selectedRows: [], favorites: [], workStates: [], favoriteId: false, localSelect: false, localIds: [],
             mode: "inbox", accountId: false, folderId: false, collapsed: {},
             input: "", query: "", grouped: true, offset: 0, pageSize: 30,
             rows: [], more: false, remote: false, limited: false, matched: 0,
@@ -59,6 +62,8 @@ export class StegMailClient extends Component {
             const info = await this.orm.call(MODEL, "mailbox_state", []);
             if (version !== this.stateVersion) return;
             this.state.accounts = info.accounts;
+            this.state.favorites = info.favorites || [];
+            this.state.workStates = info.work_states || [];
             this.state.canConfigure = info.can_configure;
             this.state.contactSearch = !!info.contact_search;
             this.state.inboxUnread = info.inbox_unread;
@@ -72,6 +77,7 @@ export class StegMailClient extends Component {
             if (this.state.detail && !accounts.has(this.state.detail.account_id)) this.clearDetail();
             if (unavailable) {
                 this.state.advanced = false;
+                this.state.favoriteId = false;
                 this.state.mode = "inbox";
                 this.state.accountId = this.state.folderId = false;
                 this.state.offset = 0;
@@ -80,6 +86,7 @@ export class StegMailClient extends Component {
                 this.clearDetail();
                 this.notification.add(_t("A selected mailbox or folder is no longer available. Showing Inbox."), {type: "warning"});
             }
+            if (!this.canLocalClassify) {this.state.localSelect=false;this.state.localIds=[];}
             if (!this.canBulk && this.state.bulkMode) {
                 this.state.bulkMode = false;
                 this.state.grouped = this.previousGrouped;
@@ -92,6 +99,7 @@ export class StegMailClient extends Component {
             this.state.listBusy = false;
             this.state.listError = this._error(error);
             this.state.accounts = [];
+            this.state.favorites = [];
             this.state.canConfigure = false;
             this.state.inboxUnread = 0;
             this.state.rows = [];
@@ -113,6 +121,7 @@ export class StegMailClient extends Component {
     }
 
     async choose(mode, accountId = false, folderId = false) {
+        this.state.favoriteId=false;
         this.state.advanced = false;
         this.state.mode = mode;
         this.state.accountId = accountId;
@@ -132,6 +141,7 @@ export class StegMailClient extends Component {
 
     async loadList(remote = false) {
         this.state.selectedRows = [];
+        this.state.localIds = [];
         const version = ++this.listVersion;
         this.state.listBusy = true;
         this.state.listError = "";
@@ -175,10 +185,11 @@ export class StegMailClient extends Component {
         this.searchDialog.add(AdvancedSearch, {accounts:this.state.accounts, current:this.state.advanced || {
             accounts:this.state.accountId ? [this.state.accountId] : [], folders:this.state.folderId ? [this.state.folderId] : [],
             contact_id:false,
-        }, contactSearch:this.state.contactSearch, onApply: filters => this.applyAdvanced(filters)});
+        }, contactSearch:this.state.contactSearch, workStates:this.state.workStates, onApply: filters => this.applyAdvanced(filters)});
     }
 
     async applyAdvanced(filters) {
+        this.state.favoriteId=false;
         this.state.advanced = filters;
         this.state.mode = "advanced"; this.state.accountId = false; this.state.folderId = false;
         this.state.remote = false; this.state.offset = 0; this.state.input = ""; this.state.query = "";
@@ -187,6 +198,7 @@ export class StegMailClient extends Component {
     }
 
     async searchLocal() {
+        this.state.favoriteId=false;
         if (this.state.advanced) {
             this.state.advanced = false;
             this.state.mode = "all";
@@ -199,6 +211,7 @@ export class StegMailClient extends Component {
     }
 
     async searchRemote() {
+        this.state.favoriteId=false;
         if (!this.state.folderId || this.state.input.trim().length < 2) {
             return;
         }
@@ -320,11 +333,67 @@ export class StegMailClient extends Component {
         }
     }
 
+    get detailAccount(){return this.state.accounts.find(a=>a.id===this.state.detail?.account_id);}
+    get canLocalClassify(){return this.state.accounts.some(a=>a.can_classify);}
+    get localSelectableRows(){return this.state.rows.filter(r=>this.state.accounts.some(a=>a.id===r.account_id&&a.can_classify));}
+    toggleLocalSelect(){this.state.localSelect=!this.state.localSelect;this.state.localIds=[];}
+    selectLocal(id,checked){
+        if(!this.localSelectableRows.some(r=>r.id===id))return;
+        this.state.localIds=checked?[...new Set([...this.state.localIds,id])].slice(0,100):this.state.localIds.filter(x=>x!==id);
+    }
+    selectLocalPage(){
+        const ids=this.localSelectableRows.map(r=>r.id).slice(0,100);
+        this.state.localIds=ids.length&&ids.every(id=>this.state.localIds.includes(id))?[]:ids;
+    }
+    async refreshCollaboration(){
+        const detailId=this.state.detail?.id;
+        await this.refresh();
+        if(detailId&&this.state.detail?.id===detailId)await this.openMessage(detailId);
+    }
+    openLabels(account){this.searchDialog.add(LabelManager,{account,onChanged:()=>this.refreshCollaboration()});}
+    openClassification(bulk=false){
+        const ids=bulk?[...this.state.localIds]:[this.state.detail?.id].filter(Boolean);
+        if(!ids.length)return;
+        const chosen=bulk?this.state.rows.filter(r=>ids.includes(r.id)):[this.state.detail];
+        const accounts=new Set(chosen.map(r=>r.account_id));
+        if(accounts.size!==1){this.notification.add(_t("Select conversations from one mailbox."),{type:"warning"});return;}
+        const account=this.state.accounts.find(a=>a.id===chosen[0].account_id);
+        if(!account?.can_classify)return;
+        const currentTags=chosen.flatMap(r=>r.tags||[]);
+        this.searchDialog.add(ClassifyDialog,{account,messageIds:ids,workStates:this.state.workStates,currentTags,
+            onChanged:()=>this.refreshCollaboration()});
+    }
+    filterLabel(account,tag){this.applyAdvanced({accounts:[account.id],tags:[tag.id]});}
+    openFavorites(){
+        const criteria={mode:this.state.mode,account_id:this.state.accountId||false,folder_id:this.state.folderId||false,
+            query:this.state.query||"",grouped:this.state.grouped,advanced:this.state.advanced||null};
+        if(this.state.remote){this.notification.add(_t("Save a local search, not a remote server search."),{type:"warning"});return;}
+        this.searchDialog.add(FavoriteDialog,{favorites:this.state.favorites,criteria,onChanged:rows=>{this.state.favorites=rows;if(!rows.some(f=>f.id===this.state.favoriteId))this.state.favoriteId=false;}});
+    }
+    async openFavorite(f){
+        if(this.state.listBusy)return;
+        const version=++this.listVersion;
+        this.state.listBusy=true;
+        try{
+            const criteria=await this.orm.call(MODEL,"mailbox_favorite_open",[f.id]);
+            if(version!==this.listVersion)return;
+            Object.assign(this.state,{mode:criteria.mode,accountId:criteria.account_id,folderId:criteria.folder_id,
+                query:criteria.query,input:criteria.query,advanced:criteria.advanced||false,grouped:criteria.grouped,
+                remote:false,offset:0,mobile:"list",favoriteId:f.id,bulkMode:false,localSelect:false});
+            this.clearDetail();await this.loadList();
+        }catch(e){if(version===this.listVersion)this.notification.add(this._error(e),{type:"warning"});}
+        finally{if(version===this.listVersion)this.state.listBusy=false;}
+    }
+    canPreview(attachment){return ["application/pdf","image/png","image/jpeg","image/gif","image/webp","text/plain","text/csv","application/csv"].includes(attachment.type)&&attachment.size<=12*1024*1024;}
+    previewAttachment(attachment){this.searchDialog.add(AttachmentPreview,{attachment});}
+    emlUrl(id){return "/steg_mail/eml/"+id;}
+
     get pageNumber() {
         return Math.floor(this.state.offset / this.state.pageSize) + 1;
     }
 
     get currentTitle() {
+        if (this.state.favoriteId) return this.state.favorites.find(f=>f.id===this.state.favoriteId)?.name || _t("Saved search");
         if (this.state.advanced) return _t("Advanced search");
         if (this.state.folderId) {
             for (const account of this.state.accounts) {

@@ -50,7 +50,7 @@
             <button t-if="account.can_manage_folders" class="steg-mail-icon-button" title="Manage IMAP folders" t-on-click="() => this.openFolderManagement(account)"><i class="fa fa-folder-open-o"/></button>
         </xpath>
         <xpath expr="//div[hasclass('steg-mail-list-toolbar')]" position="inside">
-            <button t-if="canBulk" class="steg-mail-mode-toggle" t-on-click="toggleSelection" t-att-disabled="state.listBusy or bulk.busy" t-att-aria-pressed="state.bulkMode"><i class="fa fa-check-square-o"/> <span t-if="state.bulkMode">Exit selection</span><span t-else="">Select</span></button>
+            <button t-if="canBulk and !state.localSelect" class="steg-mail-mode-toggle" t-on-click="toggleSelection" t-att-disabled="state.listBusy or bulk.busy" t-att-aria-pressed="state.bulkMode"><i class="fa fa-check-square-o"/> <span t-if="state.bulkMode">Exit selection</span><span t-else="">Select</span></button>
             <button class="steg-mail-icon-button" t-if="canBulk" t-on-click="openBulkHistory" title="Bulk operation history"><i class="fa fa-history"/></button>
         </xpath>
         <xpath expr="//div[hasclass('steg-mail-list-toolbar')]" position="after">
