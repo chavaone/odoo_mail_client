@@ -26,7 +26,10 @@ export class StegMailClient extends Component {
             listBusy: false, detailBusy: false, selectedId: false, detail: null,
             listError: "", detailError: "", mobile: "list",
         });
+        this.stateVersion = 0;
         this.listVersion = 0;
+        this.previousGrouped = true;
+        this.dateFormatter = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
         this.detailVersion = 0;
         onWillStart(async () => {
             await this.refresh();
@@ -40,6 +43,7 @@ export class StegMailClient extends Component {
             }
         });
         onWillUnmount(() => {
+            this.stateVersion++;
             this.listVersion++;
             this.detailVersion++;
         });
@@ -50,34 +54,53 @@ export class StegMailClient extends Component {
     }
 
     async refresh() {
+        const version = ++this.stateVersion;
         try {
             const info = await this.orm.call(MODEL, "mailbox_state", []);
+            if (version !== this.stateVersion) return;
             this.state.accounts = info.accounts;
             this.state.canConfigure = info.can_configure;
             this.state.contactSearch = !!info.contact_search;
             this.state.inboxUnread = info.inbox_unread;
-            if (this.state.accountId && !info.accounts.some(a => a.id === this.state.accountId)) {
+            const accounts = new Set(info.accounts.map(a => a.id));
+            const folders = new Set(info.accounts.flatMap(a => a.folders.filter(f => f.selectable).map(f => f.id)));
+            const unavailable = (this.state.accountId && !accounts.has(this.state.accountId))
+                || (this.state.folderId && !folders.has(this.state.folderId))
+                || (this.state.advanced && (
+                    (this.state.advanced.accounts || []).some(id => !accounts.has(id))
+                    || (this.state.advanced.folders || []).some(id => !folders.has(id))));
+            if (this.state.detail && !accounts.has(this.state.detail.account_id)) this.clearDetail();
+            if (unavailable) {
+                this.state.advanced = false;
                 this.state.mode = "inbox";
-                this.state.accountId = false;
-                this.state.folderId = false;
+                this.state.accountId = this.state.folderId = false;
                 this.state.offset = 0;
+                this.state.query = this.state.input = "";
+                this.state.remote = false;
                 this.clearDetail();
+                this.notification.add(_t("A selected mailbox or folder is no longer available. Showing Inbox."), {type: "warning"});
             }
-            if (this.state.folderId && !info.accounts.some(a => a.folders.some(f => f.id === this.state.folderId))) {
-                this.state.mode = "inbox";
-                this.state.folderId = false;
-                this.state.accountId = false;
-                this.state.offset = 0;
-                this.clearDetail();
+            if (!this.canBulk && this.state.bulkMode) {
+                this.state.bulkMode = false;
+                this.state.grouped = this.previousGrouped;
             }
         } catch (error) {
+            if (version !== this.stateVersion) return;
+            // Do not display stale rows from an older in-flight response after
+            // losing the account listing or permissions.
+            this.listVersion++;
+            this.state.listBusy = false;
             this.state.listError = this._error(error);
             this.state.accounts = [];
+            this.state.canConfigure = false;
+            this.state.inboxUnread = 0;
             this.state.rows = [];
+            this.state.selectedRows = [];
+            this.state.more = false;
             this.clearDetail();
             return;
         }
-        // Reload the local index; no IMAP write or account synchronization is implicit.
+        // Reload the local index; remote mode is an explicit existing search.
         await this.loadList(this.state.remote);
     }
 
@@ -120,6 +143,13 @@ export class StegMailClient extends Component {
                     this.state.query, this.state.offset, this.state.grouped, this.state.advanced || null,
                 ]);
             if (version !== this.listVersion) {
+                return;
+            }
+            if (!remote && !result.rows.length && this.state.offset > 0) {
+                // A large external deletion may invalidate this page. Return
+                // to page one in a single fallback RPC, without stale rows.
+                this.state.offset = 0;
+                await this.loadList(false);
                 return;
             }
             this.state.rows = result.rows;
@@ -185,16 +215,29 @@ export class StegMailClient extends Component {
     }
 
     get bulkSelectableRows() {
-        return this.state.rows.filter(row => row.available && this.state.accounts.some(a => a.id === row.account_id && a.can_write_imap));
+        const editable = new Set(this.state.accounts.filter(a => a.can_write_imap).map(a => a.id));
+        return this.state.rows.filter(row => row.available && editable.has(row.account_id));
     }
     get canBulk() { return this.state.accounts.some(a => a.can_write_imap); }
     async toggleSelection() {
         if (this.state.bulkMode) {
-            this.state.bulkMode = false; this.state.selectedRows = [];
+            this.state.bulkMode = false;
+            this.state.selectedRows = [];
+            const restore = this.previousGrouped;
+            this.state.grouped = restore;
+            if (restore && !this.state.remote) {
+                this.state.offset = 0; this.clearDetail(); await this.loadList();
+            }
             return;
         }
-        this.state.bulkMode = true; this.state.grouped = false; this.state.remote = false;
-        this.state.offset = 0; this.clearDetail(); await this.loadList();
+        this.previousGrouped = this.state.grouped;
+        this.state.bulkMode = true;
+        this.state.grouped = false;
+        // Remote search already returns individual messages. Preserve that
+        // exact result set instead of silently switching to local search.
+        if (!this.state.remote && this.previousGrouped) {
+            this.state.offset = 0; this.clearDetail(); await this.loadList();
+        }
     }
     selectRow(id, checked) {
         if (!this.bulkSelectableRows.some(row => row.id === id)) return;
@@ -324,7 +367,7 @@ export class StegMailClient extends Component {
         if (Number.isNaN(date.getTime())) {
             return value;
         }
-        return new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(date);
+        return this.dateFormatter.format(date);
     }
 
     formatSize(bytes) {

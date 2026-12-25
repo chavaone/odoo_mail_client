@@ -3,7 +3,7 @@ import base64
 import os
 import uuid
 import logging
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 
 import pytz
 
@@ -24,7 +24,9 @@ class Outbox(models.Model):
     account_id = fields.Many2one("steg.mail.account", required=True, index=True, ondelete="restrict")
     owner_id = fields.Many2one("res.users", required=True, index=True, ondelete="restrict")
     token = fields.Char(required=True, index=True)
-    data = fields.Json(required=True)
+    # A list of 100 drafts must not read hundreds of MB of embedded files.
+    data = fields.Json(required=True, prefetch=False)
+    subject = fields.Char(copy=False)
     mode = fields.Selection([("new", "New"), ("reply", "Reply"), ("reply_all", "Reply all"), ("forward", "Forward")], required=True)
     source_id = fields.Many2one("steg.mail.message", ondelete="set null")
     document_model = fields.Char()
@@ -35,14 +37,22 @@ class Outbox(models.Model):
         ("uncertain", "Delivery uncertain"), ("cancelled", "Cancelled"),
     ], default="draft", required=True, index=True)
     scheduled_at = fields.Datetime(index=True, copy=False)
+    defer_until = fields.Datetime(index=True, copy=False)
     revision = fields.Integer(default=0, copy=False)
-    raw = fields.Binary(attachment=False)
+    raw = fields.Binary(attachment=False, prefetch=False)
     envelope_from = fields.Char()
     envelope_to = fields.Json()
     sent_message_id = fields.Many2one("steg.mail.message", ondelete="set null")
     diagnostic = fields.Char()
     history_status = fields.Char()
     _sql_constraints = [("owner_token_unique", "unique(owner_id, token)", "Draft token already exists.")]
+
+    def init(self):
+        super().init()
+        self.env.cr.execute("""CREATE INDEX IF NOT EXISTS steg_mail_outbox_due_idx
+            ON steg_mail_outbox ((COALESCE(scheduled_at, create_date)), id) WHERE state='queued'""")
+        self.env.cr.execute("""CREATE INDEX IF NOT EXISTS steg_mail_outbox_owner_date_idx
+            ON steg_mail_outbox (owner_id, write_date DESC, id DESC)""")
 
     @api.model
     def _account(self, account_id):
@@ -153,8 +163,8 @@ class Outbox(models.Model):
         elif expected_revision is not False:
             raise UserError(_("Draft unavailable."))
         vals = {"account_id": account.id, "owner_id": self.env.uid, "token": token,
-                "mode": mode, "source_id": source.id or False, "data": values,
-                "document_model": model, "document_id": rid, "state": "draft", "scheduled_at": False,
+                "mode": mode, "source_id": source.id or False, "data": values, "subject": values["subject"],
+                "document_model": model, "document_id": rid, "state": "draft", "scheduled_at": False, "defer_until": False,
                 "raw": False, "envelope_from": False, "envelope_to": False, "revision": (record.revision + 1 if record else 1)}
         if queue:
             refs, reply = [], None
@@ -162,7 +172,7 @@ class Outbox(models.Model):
                 refs = mime.thread_tokens(source.references_header, source.in_reply_to, source.message_id_header)
                 reply = (mime.thread_tokens(source.message_id_header) or [None])[0]
             try:
-                raw, sender, recipients = outgoing.build(account.email, values, references=refs, in_reply_to=reply,
+                raw, sender, recipients = outgoing._build_normalized(account.email, values, references=refs, in_reply_to=reply,
                                                            send_date=schedule.replace(tzinfo=timezone.utc) if schedule else None)
                 if len(raw) > 8 * 1024 * 1024:
                     raise outgoing.ComposeError("Encoded mail exceeds 8 MB.")
@@ -179,7 +189,8 @@ class Outbox(models.Model):
     def draft_list(self):
         accounts = self.env["steg.mail.message"]._client_editable_accounts()
         records = self.sudo().search([("owner_id", "=", self.env.uid), ("account_id", "in", accounts.ids)], limit=100)
-        return [{"id": r.id, "account": r.account_id.name, "subject": (r.data or {}).get("subject") or _("(No subject)"),
+        records.fetch(["account_id", "subject", "state", "scheduled_at", "diagnostic", "history_status", "sent_message_id"])
+        return [{"id": r.id, "account": r.account_id.name, "subject": r.subject or _("(No subject)"),
                  "state": "scheduled" if r.state == "queued" and r.scheduled_at and r.scheduled_at > fields.Datetime.now() else r.state,
                  "scheduled_at": self._schedule_local(r.scheduled_at), "diagnostic": r.diagnostic or "", "history": r.history_status or "",
                  "message_id": r.sent_message_id.id or False} for r in records]
@@ -214,7 +225,10 @@ class Outbox(models.Model):
         # ambiguous, the item remains 'sending'/'uncertain' and is NEVER retried.
         if os.environ.get("STEG_MAIL_ALLOWED_DB") != self.env.cr.dbname:
             return
-        self.env.cr.execute("SELECT id FROM steg_mail_outbox WHERE state='queued' AND (scheduled_at IS NULL OR scheduled_at <= (now() AT TIME ZONE 'UTC')) ORDER BY COALESCE(scheduled_at, create_date), id FOR UPDATE SKIP LOCKED LIMIT 1")
+        self.env.cr.execute("""SELECT id FROM steg_mail_outbox
+            WHERE state='queued' AND (scheduled_at IS NULL OR scheduled_at <= (now() AT TIME ZONE 'UTC'))
+              AND (defer_until IS NULL OR defer_until <= (now() AT TIME ZONE 'UTC'))
+            ORDER BY COALESCE(scheduled_at, create_date), id FOR UPDATE SKIP LOCKED LIMIT 1""")
         item = self.env.cr.fetchone()
         if not item:
             return
@@ -224,25 +238,30 @@ class Outbox(models.Model):
         try:
             row.invalidate_recordset()
             account = row.account_id
+            if not account._lock():
+                # No SMTP attempted. Defer briefly so another account can send.
+                row.write({"state": "queued", "defer_until": fields.Datetime.now() + timedelta(minutes=2)})
+                return
             caller = self.with_user(row.owner_id)
             caller._account(account.id)
             caller._target(account, row.document_model, row.document_id)
             if row.source_id:
                 self.env["steg.mail.message"].with_user(row.owner_id)._client_record(row.source_id.id)
-            if not account._lock():
-                # No SMTP attempted; can safely return to queue.
-                row.state = "queued"
-                return
             password = transport.get_secret(self.env.cr.dbname, account.smtp_secret_env)
             if outgoing.addresses(account.email, required=True) != [row.envelope_from]:
                 raise UserError(_("Mailbox sender changed after queueing."))
-            raw = base64.b64decode(row.with_context(bin_size=False).raw)
-        except (AccessError, UserError, transport.MailError, outgoing.ComposeError, ValueError):
+            raw = base64.b64decode(row.with_context(bin_size=False).raw, validate=True)
+            recipients = row.envelope_to
+            if not raw or not isinstance(recipients, list) or not recipients or not all(isinstance(a, str) for a in recipients):
+                raise UserError(_("Invalid queued envelope."))
+            if outgoing.addresses(", ".join(recipients), required=True) != recipients:
+                raise UserError(_("Invalid queued envelope."))
+        except (AccessError, UserError, transport.MailError, outgoing.ComposeError, ValueError, TypeError):
             row.write({"state": "failed", "diagnostic": _("Configuration, authorization or draft data changed. Nothing sent.")})
             return
         state, detail = outgoing.deliver(account.smtp_host, account.smtp_port, account.smtp_security,
-                                         account.smtp_login, password, row.envelope_from, row.envelope_to, raw)
-        row.write({"state": state, "diagnostic": detail or False})
+                                         account.smtp_login, password, row.envelope_from, recipients, raw)
+        row.write({"state": state, "diagnostic": detail or False, "defer_until": False})
         if state not in ("sent", "partial"):
             return
         try:
@@ -272,6 +291,6 @@ class Outbox(models.Model):
         # Drop duplicated draft attachment and BCC data after success. The
         # canonical sent record keeps the exact MIME without BCC.
         if row.sent_message_id:
-            row.data = {"subject": (row.data or {}).get("subject", "")}
+            row.data = {"subject": row.subject or ""}
             row.raw = False
             row.envelope_to = False

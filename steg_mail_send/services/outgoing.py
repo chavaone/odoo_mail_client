@@ -6,12 +6,14 @@ import ssl
 from datetime import datetime, timezone
 from email import policy
 from email.message import EmailMessage
-from email.utils import format_datetime, getaddresses, make_msgid
+from email.headerregistry import HeaderRegistry
+from email.utils import format_datetime, make_msgid
 
 from . import richtext
 
 MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024
 MAX_BODY = 120000
+HEADER_REGISTRY = HeaderRegistry()
 ADDRESS = re.compile(r"^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9.-]+$")
 
 
@@ -22,20 +24,30 @@ class ComposeError(ValueError):
 def addresses(value, required=False):
     if not isinstance(value, str) or len(value) > 4000 or any(c in value for c in "\r\n\x00"):
         raise ComposeError("Invalid address list.")
-    # Restrict to explicit, plain addresses or RFC display names. Reject malformed
-    # input rather than silently dropping a recipient.
-    parsed = getaddresses([value]) if value.strip() else []
-    result = []
-    for _, addr in parsed:
+    # HeaderRegistry exposes parse defects instead of silently dropping a
+    # malformed address or interpreting it as an unintended recipient.
+    try:
+        header = HEADER_REGISTRY("To", value) if value.strip() else None
+        if header is not None and (header.defects or any(group.display_name is not None for group in header.groups)):
+            raise ValueError
+        parsed = [address.addr_spec for address in header.addresses] if header is not None else []
+        if value.strip() and not parsed:
+            raise ValueError
+    except (ValueError, TypeError, IndexError, AttributeError, UnicodeError, RecursionError):
+        raise ComposeError("Invalid recipient address list.") from None
+    result, seen = [], set()
+    for addr in parsed:
         if not ADDRESS.fullmatch(addr) or len(addr) > 254:
             raise ComposeError("Invalid recipient address.")
         local, domain = addr.rsplit("@", 1)
-        if (len(local) > 64 or local.startswith(".") or local.endswith(".") or ".." in local
-                or any(not part or part.startswith("-") or part.endswith("-") for part in domain.split("."))):
+        if (len(local) > 64 or len(domain) > 253 or local.startswith(".") or local.endswith(".") or ".." in local
+                or any(not part or len(part) > 63 or part.startswith("-") or part.endswith("-") for part in domain.split("."))):
             raise ComposeError("Invalid recipient address.")
         addr = local + "@" + domain.lower()
-        if addr.casefold() not in {a.casefold() for a in result}:
+        key = addr.casefold()
+        if key not in seen:
             result.append(addr)
+            seen.add(key)
     if required and not result:
         raise ComposeError("Enter at least one recipient.")
     if len(result) > 50:
@@ -96,7 +108,11 @@ def normalized(data, require_recipient=False):
 
 
 def build(sender, data, message_id=None, references=(), in_reply_to=None, send_date=None):
-    data = normalized(data, require_recipient=True)
+    return _build_normalized(sender, normalized(data, require_recipient=True), message_id, references, in_reply_to, send_date)
+
+
+def _build_normalized(sender, data, message_id=None, references=(), in_reply_to=None, send_date=None):
+    """Internal: only accept data just returned by normalized(require_recipient=True)."""
     source = addresses(sender, required=True)
     if len(source) != 1:
         raise ComposeError("The mailbox must have one sender address.")

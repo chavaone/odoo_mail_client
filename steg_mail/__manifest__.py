@@ -1,7 +1,7 @@
 {
     "name": "STEG Mail",
     "summary": "Read-only IMAP mail client with conversations, search and attachments",
-    "version": "18.0.0.6.0",
+    "version": "18.0.0.6.1",
     "category": "Productivity",
     "author": "STEG",
     "license": "AGPL-3",

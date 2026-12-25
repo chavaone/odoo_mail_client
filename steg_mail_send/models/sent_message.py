@@ -1,4 +1,5 @@
 import base64
+import hashlib
 
 from odoo import _, api, fields, models
 from odoo.exceptions import UserError
@@ -86,7 +87,7 @@ class Message(models.Model):
             raise UserError(_("Mailbox index busy."))
         header = raw.split(b"\r\n\r\n", 1)[0].split(b"\n\n", 1)[0]
         vals = transport.parse_headers(header, ("RFC822.SIZE %d" % len(raw)).encode())
-        payload = mime.inspect_message(raw)
+        payload = mime.inspect_message(raw, include_data=False)
         vals.update(account_id=account.id, local_origin=origin, local_origin_key=key,
                     local_raw=base64.b64encode(raw), content_sha256=payload["sha256"])
         record = Message.create(vals)
@@ -114,9 +115,10 @@ class Folder(models.Model):
                     continue
                 try:
                     raw = session.fetch_raw(uid, 8 * 1024 * 1024, msg.size_bytes)
-                    payload = mime.inspect_message(raw)
-                except (transport.MailError, ValueError, UnicodeError, RecursionError):
+                    if hashlib.sha256(raw).hexdigest() not in candidates.mapped("content_sha256"):
+                        continue
+                    payload = mime.inspect_message(raw, include_data=False)
+                except (transport.MailError, ValueError, TypeError, UnicodeError, LookupError, RecursionError, IndexError):
                     continue
-                if payload["sha256"] in candidates.mapped("content_sha256"):
-                    msg._apply_payload(payload)
+                msg._apply_payload(payload)
         return result

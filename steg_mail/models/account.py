@@ -156,29 +156,35 @@ class MailAccount(models.Model):
             self.env["steg.mail.message.location"].sudo().search([
                 ("folder_id", "in", missing.ids), ("remote_present", "=", True)]).write({"remote_present": False})
 
-    def _sync_account(self):
+    def _sync_account(self, locked=False):
         self.ensure_one()
         if not self.active or not self.sync_enabled:
             return _("Synchronization disabled.")
-        if not self._lock():
+        if not locked and not self._lock():
             return _("Synchronization already running.")
         started = fields.Datetime.now()
         new_total, processed, errors = 0, 0, []
         try:
             with self._connection() as session:
                 self._discover(session)
-                folders = self.env["steg.mail.folder"].sudo().search([
-                    ("account_id", "=", self.id), ("present", "=", True),
-                    ("selectable", "=", True), ("sync_enabled", "=", True)])
-                # Round-robin, with unsynchronized folders first.
-                folders = folders.sorted(key=lambda f: (f.last_attempt or fields.Datetime.to_datetime("1970-01-01 00:00:00"), f.id))
-                for folder in folders[:self.folders_per_sync]:
+                Folder = self.env["steg.mail.folder"].sudo()
+                domain = [("account_id", "=", self.id), ("present", "=", True),
+                          ("selectable", "=", True), ("sync_enabled", "=", True)]
+                # Round-robin, with never attempted/prioritized folders first.
+                folders = Folder.search(domain + [("last_attempt", "=", False)], order="id",
+                                        limit=self.folders_per_sync)
+                if len(folders) < self.folders_per_sync:
+                    folders |= Folder.search(domain + [("last_attempt", "!=", False)],
+                                             order="last_attempt, id", limit=self.folders_per_sync - len(folders))
+                for folder in folders:
                     folder.last_attempt = fields.Datetime.now()
                     try:
                         with self.env.cr.savepoint():
                             count = folder._sync_folder(session, self.sync_since, self.headers_per_folder)
                             new_total += count
                             processed += 1
+                            if folder.retry_count:
+                                errors.append(_("Some message headers await retry."))
                     except transport.MailError as exc:
                         folder.last_error = str(exc)
                         errors.append(str(exc))
@@ -207,11 +213,14 @@ class MailAccount(models.Model):
         if os.environ.get("STEG_MAIL_ALLOWED_DB") != self.env.cr.dbname:
             return
         common = [("active", "=", True), ("sync_enabled", "=", True)]
-        account = self.sudo().search(common + [("next_sync", "=", False)], order="id", limit=1)
-        if not account:
-            account = self.sudo().search(common + [("next_sync", "<=", now)], order="next_sync, id", limit=1)
-        if account:
-            account._sync_account()
+        candidates = self.sudo().search(common + [("next_sync", "=", False)], order="id", limit=8)
+        if len(candidates) < 8:
+            candidates |= self.sudo().search(common + [("next_sync", "<=", now)],
+                                             order="next_sync, id", limit=8 - len(candidates))
+        for account in candidates:
+            if account._lock():
+                account._sync_account(locked=True)
+                break
 
     @api.model
     def _cron_purge_cache(self):

@@ -107,13 +107,13 @@ class Folder(models.Model):
         member_ids = set(account.access_ids.mapped("user_id").ids)
         Notice = self.env["steg.mail.notify.notice"].sudo()
         values, users = [], self.env["res.users"].sudo().browse()
-        for pref in preferences:
-            user = pref.user_id
-            if user.id not in member_ids or not user.with_user(user).has_group(USER):
-                continue
-            existing = Notice.search([("user_id", "=", user.id), ("location_id", "in", eligible.ids)]).mapped("location_id").ids
+        allowed = preferences.mapped("user_id").filtered(
+            lambda u: u.id in member_ids and u.with_user(u).has_group(USER))
+        existing = {(row.user_id.id, row.location_id.id) for row in Notice.search([
+            ("user_id", "in", allowed.ids), ("location_id", "in", eligible.ids)])} if allowed else set()
+        for user in allowed:
             additions = [{"user_id": user.id, "account_id": account.id, "location_id": loc.id}
-                         for loc in eligible if loc.id not in existing]
+                         for loc in eligible if (user.id, loc.id) not in existing]
             if additions:
                 values.extend(additions)
                 users |= user

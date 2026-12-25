@@ -4,30 +4,7 @@ import { useService } from "@web/core/utils/hooks";
 import { browser } from "@web/core/browser/browser";
 import { _t } from "@web/core/l10n/translation";
 
-// Preserve commas within quoted display names and angle addresses. The server
-// remains the authority for RFC address validation and the outgoing envelope.
-export function splitRecipients(value) {
-    const parts = [];
-    let start = 0, quoted = false, escaped = false, angle = 0;
-    for (let i=0; i<value.length; i++) {
-        const c = value[i];
-        if (escaped) { escaped=false; continue; }
-        if (quoted && c === "\\") { escaped=true; continue; }
-        if (c === '"') quoted = !quoted;
-        if (!quoted && c === "<") angle++;
-        if (!quoted && c === ">") angle = Math.max(0, angle-1);
-        if (!quoted && !angle && (c === "," || c === ";")) {
-            parts.push(value.slice(start,i).trim()); start=i+1;
-        }
-    }
-    parts.push(value.slice(start));
-    return parts;
-}
-export function addressKey(value) {
-    const match = /<([^<>]+)>\s*$/.exec(value);
-    const address = (match ? match[1] : value).trim();
-    return /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(address) ? address.toLowerCase() : "";
-}
+import { splitRecipients, addressKey, nextSuggestionIndex } from "@steg_mail_send/recipient_utils";
 
 export class RecipientField extends Component {
     static template = "steg_mail_send.RecipientField";
@@ -107,17 +84,20 @@ export class RecipientField extends Component {
     }
     remove(index) { this.state.tokens.splice(index,1); this.state.error=""; this.emit(); this.props.onBlur?.(); }
     keydown(ev) {
+        if (ev.isComposing || this.props.disabled) return;
         const n = this.state.suggestions.length;
-        if (ev.key === "ArrowDown" && n) { ev.preventDefault(); this.state.active=(this.state.active+1)%n; }
-        else if (ev.key === "ArrowUp" && n) { ev.preventDefault(); this.state.active=(this.state.active+n-1)%n; }
+        if (ev.key === "ArrowDown" && n) { ev.preventDefault(); this.state.active=nextSuggestionIndex(this.state.active,n,1); }
+        else if (ev.key === "ArrowUp" && n) { ev.preventDefault(); this.state.active=nextSuggestionIndex(this.state.active,n,-1); }
         else if (ev.key === "Escape") { ev.stopPropagation(); this.cancelSearch(); }
         else if (ev.key === "Enter") {
             ev.preventDefault();
             if (this.state.active >= 0 && n) this.choose(this.state.suggestions[this.state.active]);
             else if (addressKey(this.state.input)) {
                 this.addToken(this.state.input); this.state.input=""; this.cancelSearch(); this.emit(); this.props.onBlur?.();
-            } else if (this.state.input) this.state.error = _t("Select a contact or enter a valid email address.");
+            } else if (n === 1) this.choose(this.state.suggestions[0]);
+            else if (this.state.input) this.state.error = _t("Select a contact or enter a valid email address.");
         } else if (ev.key === "Backspace" && !this.state.input && this.state.tokens.length) {
+            ev.preventDefault();
             this.remove(this.state.tokens.length-1);
         }
     }

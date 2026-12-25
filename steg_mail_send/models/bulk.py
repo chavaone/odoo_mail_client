@@ -33,6 +33,13 @@ class BulkLine(models.Model):
         ("skipped", "Skipped"), ("uncertain", "Verify on server")], default="pending", required=True, index=True)
     diagnostic = fields.Char()
 
+    def init(self):
+        super().init()
+        self.env.cr.execute("""CREATE INDEX IF NOT EXISTS steg_mail_bulk_pending_idx
+            ON steg_mail_bulk_line (write_date, id) WHERE state='pending'""")
+        self.env.cr.execute("""CREATE INDEX IF NOT EXISTS steg_mail_bulk_owner_batch_idx
+            ON steg_mail_bulk_line (owner_id, batch_key, id DESC)""")
+
     def _validate_claim(self):
         self.ensure_one()
         account, loc = self.account_id, self.location_id
@@ -50,15 +57,14 @@ class BulkLine(models.Model):
                 or self.destination_id.account_id != account or self.destination_id == loc.folder_id):
             raise UserError(_("Destination unavailable; no action performed."))
 
-    def _process_claim(self, session):
+    def _process_claim(self, session, writer=None):
         self.ensure_one()
+        writer = writer or imap_write.SelectedMailbox(session)
         try:
             self._validate_claim()
             loc = self.location_id
-            uid = imap_write.select_uid(session, loc.folder_id.wire_key, self.uidvalidity, self.uid)
-            if self.operation == "MOVE" and "MOVE" not in {
-                str(c.decode() if isinstance(c, bytes) else c).upper() for c in session.conn.capabilities
-            }:
+            uid, previous = writer.prepare(loc.folder_id.wire_key, self.uidvalidity, self.uid)
+            if self.operation == "MOVE" and not writer.supports_move():
                 raise UserError(_("UID MOVE is unavailable; no copy/delete fallback."))
         except (AccessError, UserError, transport.MailError) as exc:
             self.write({"state": "skipped", "diagnostic": str(exc)[:300]})
@@ -67,17 +73,12 @@ class BulkLine(models.Model):
         # command begins is uncertain, even if a provider may have rejected it.
         try:
             if self.operation == "MOVE":
-                transport._check(session.conn.uid("MOVE", uid, transport.mailbox_arg(self.destination_id.wire_key)))
+                writer.move(uid, self.destination_id.wire_key)
                 loc.remote_present = False
                 # Prioritize the destination for normal indexing if enabled.
                 self.destination_id.last_attempt = False
             else:
-                transport._check(session.conn.uid("STORE", uid,
-                    "+FLAGS.SILENT" if self.flag_value else "-FLAGS.SILENT", "(\\" + self.operation + ")"))
-                flags = session.flags([int(uid)]).get(int(uid))
-                field = "is_seen" if self.operation == "Seen" else "is_flagged"
-                if not flags or flags[field] != self.flag_value:
-                    raise transport.MailError("Unable to confirm updated flags.")
+                flags = writer.flag(uid, previous, self.operation, self.flag_value)
                 loc.write(flags)
             self.state = "done"
         except transport.MailError:
@@ -91,7 +92,7 @@ class BulkLine(models.Model):
         # A crashed worker may have changed IMAP. Never automatically repeat.
         expired = Line.search([("state", "=", "processing"), ("write_date", "<", fields.Datetime.now() - timedelta(hours=1))], limit=100)
         expired.write({"state": "uncertain", "diagnostic": _("Interrupted job; verify on server before retrying.")})
-        self.env.cr.execute("SELECT id FROM steg_mail_bulk_line WHERE state='pending' ORDER BY id FOR UPDATE SKIP LOCKED LIMIT 1")
+        self.env.cr.execute("SELECT id FROM steg_mail_bulk_line WHERE state='pending' ORDER BY write_date, id FOR UPDATE SKIP LOCKED LIMIT 1")
         hit = self.env.cr.fetchone()
         if not hit:
             return
@@ -119,11 +120,15 @@ class BulkLine(models.Model):
         try:
             if ready:
                 with account._connection() as session:
+                    writer = imap_write.SelectedMailbox(session)
+                    # Preserve the order of queued user actions. Reuse SELECT
+                    # only when successive rows have the same source generation.
                     for row in ready:
                         try:
                             with self.env.cr.savepoint():
-                                row._process_claim(session)
+                                row._process_claim(session, writer)
                         except Exception:
+                            writer.invalidate()
                             _logger.warning("STEG Mail bulk line %s needs verification", row.id)
                             row.write({"state": "uncertain", "diagnostic": _("Unexpected failure; verify on server.")})
         except transport.MailError:
@@ -156,9 +161,17 @@ class BulkClient(models.Model):
         destination = self._client_folder(value, accounts) if operation == "MOVE" else False
         batch = uuid.uuid4().hex
         accepted, skipped, used = [], [], set()
+        authorized = self.search([("id", "in", list(set(message_ids))), ("account_id", "in", accounts.ids)])
+        by_id = {message.id: message for message in authorized}
+        account_ids = set(accounts.ids)
         for mid in dict.fromkeys(message_ids):
             try:
-                message = self._client_record(mid, editing=True)
+                original = by_id.get(mid)
+                if not original:
+                    raise AccessError(_("This message is not available for this operation."))
+                message = original._canonical() if original.merged_into_id else original
+                if message.account_id.id not in account_ids:
+                    raise AccessError(_("This message is not available for this operation."))
                 account = message.account_id.sudo()
                 if not account.imap_write_enabled:
                     raise AccessError(_("IMAP writes disabled."))
@@ -168,6 +181,8 @@ class BulkClient(models.Model):
                 if len(locs) != 1:
                     raise UserError(_("No unique remote source. Select a folder first."))
                 loc = locs.sudo()
+                if loc.folder_id.uidvalidity != loc.uidvalidity:
+                    raise UserError(_("Folder generation changed. Synchronize before editing."))
                 if loc.id in used:
                     raise UserError(_("This remote location is already selected."))
                 target = destination

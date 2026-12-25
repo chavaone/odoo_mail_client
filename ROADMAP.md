@@ -45,6 +45,12 @@
 - CREATE/RENAME IMAP opt-in para managers, protección de carpetas especiales y actualización de IDs locales tras confirmación.
 - Cursores incrementales, backfill, reconciliación diaria, rotación de flags, espera ante errores y pruebas simuladas.
 
+## V0.6.1 (18.0.0.6.1): mantenimiento y optimización
+- Sin nuevos addons: estabilización de sincronización, recuperación de cabeceras fallidas y ventanas UID acotadas.
+- Menos consultas por conversación, listas ligeras, adjuntos selectivos, índices y operaciones en lote.
+- Mejora de destinatarios, firmas, navegación y colas; preservación de permisos y de la integración bidireccional del chatter.
+- Pruebas unitarias adicionales y migración de asuntos de borradores. Validación real en Odoo y con proveedor IMAP/SMTP aún pendiente.
+
 ## V0.7: colaboración
 - Estados de conversación, etiquetas, notas internas propias del cliente y responsables si se decide incluirlos.
 - Mantener notas fuera de toda respuesta externa y de los seguimientos generales.

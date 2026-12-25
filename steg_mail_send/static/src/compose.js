@@ -9,14 +9,12 @@ import { Dialog } from "@web/core/dialog/dialog";
 import { ConfirmationDialog } from "@web/core/confirmation_dialog/confirmation_dialog";
 import { _t } from "@web/core/l10n/translation";
 import { StegMailClient } from "@steg_mail/mail_client";
-import { RecipientField, splitRecipients, addressKey } from "@steg_mail_send/recipient";
+import { RecipientField } from "@steg_mail_send/recipient";
+import { splitRecipients, addressKey, draftToken } from "@steg_mail_send/recipient_utils";
 
 const MESSAGE = "steg.mail.message";
 const DRAFT = "steg.mail.outbox";
 
-function token() {
-    return crypto.randomUUID();
-}
 function errorText(error) {
     return error?.data?.message || error?.message || _t("Unexpected error.");
 }
@@ -39,13 +37,15 @@ export class Compose extends Component {
         this.orm = useService("orm");
         this.notification = useService("notification");
         this.state = useState({
-            accountId: this.props.accountId, mode: this.props.mode, token: token(), draftId: this.props.draftId || false,
+            accountId: this.props.accountId, mode: this.props.mode, token: draftToken(), draftId: this.props.draftId || false,
             sourceId: this.props.sourceId || false, data: { to: "", cc: "", bcc: "", subject: "", body: "", attachments: [] },
             targets: [], target: false, query: "", busy: false, suggesting: false, error: "", initialized: false,
-            editorKey: 0, scheduledAt: "", showSchedule: false, revision: false,
+            editorKey: 0, scheduledAt: "", showSchedule: false, revision: false, signatureNotice: "",
         });
         this.suggestVersion = 0;
         this.editor = null;
+        this.captureSignatureBaseline = true;
+        this.signatureBaseline = null;
         onWillStart(() => this.initialize());
     }
 
@@ -57,11 +57,20 @@ export class Compose extends Component {
         return editorConfig(this.state.data.body_html || textToHTML(this.state.data.body));
     }
     get timezone() { return user.tz || "UTC"; }
-    onEditorLoad(editor) { this.editor = editor; }
+    onEditorLoad(editor) {
+        this.editor = editor;
+        if (this.captureSignatureBaseline) {
+            this.signatureBaseline = this.currentHTML();
+            this.captureSignatureBaseline = false;
+        }
+    }
     currentHTML() {
         return this.editor?.editable ? this.editor.getContent() : (this.state.data.body_html || textToHTML(this.state.data.body));
     }
     replaceHTML(value) {
+        // The old editor may remain mounted until OWL patches the keyed child.
+        // Never allow save/currentHTML to read the old content during that gap.
+        this.editor = null;
         this.state.data.body_html = value;
         this.state.data.body = "";
         this.state.editorKey++;
@@ -92,10 +101,35 @@ export class Compose extends Component {
     }
 
     async changeAccount(ev) {
-        this.state.accountId = Number(ev.target.value);
-        this.state.target = false;
-        this.state.targets = [];
-        await this.suggestTargets();
+        if (this.state.busy) return;
+        const nextId = Number(ev.target.value);
+        if (nextId === this.state.accountId || !this.props.accounts.some(a => a.id === nextId)) return;
+        const originalId = this.state.accountId;
+        const untouched = this.signatureBaseline !== null && this.currentHTML() === this.signatureBaseline;
+        this.state.busy = true;
+        this.state.error = "";
+        this.state.suggesting = false;
+        ++this.suggestVersion;
+        try {
+            const defaults = await this.orm.call(MESSAGE, "compose_defaults", [nextId, "new", false]);
+            this.state.accountId = nextId;
+            this.state.target = false;
+            this.state.targets = [];
+            this.suppressed = false;
+            if (untouched) {
+                this.captureSignatureBaseline = true;
+                this.signatureBaseline = defaults.data.body_html || textToHTML(defaults.data.body);
+                this.replaceHTML(this.signatureBaseline);
+                this.state.signatureNotice = "";
+            } else {
+                // Preserve deliberate editing and template insertion.
+                this.state.signatureNotice = _t("Your edited message was kept. Review the signature for the selected mailbox.");
+            }
+        } catch (error) {
+            ev.target.value = String(originalId);
+            this.state.error = errorText(error);
+        } finally { this.state.busy = false; }
+        if (this.state.accountId === nextId) await this.suggestTargets();
     }
 
     changeRecipient(field, value) {
@@ -125,6 +159,7 @@ export class Compose extends Component {
         if (!this.account?.can_publish) {
             this.state.targets = [];
             this.state.target = false;
+            this.state.suggesting = false;
             return;
         }
         this.state.suggesting = true;
@@ -197,7 +232,10 @@ export class Compose extends Component {
             ]);
             this.state.draftId = result.id;
             this.state.revision = result.revision;
-            this.notification.add(schedule ? _t("Email scheduled.") : queue ? _t("Queued for sending; check Outbox for delivery status.") : _t("Draft saved."), { type: "success" });
+            const expected = queue ? "queued" : "draft";
+            this.notification.add(result.state !== expected ? _t("This email has already changed state. Check Outbox.") :
+                schedule ? _t("Email scheduled.") : queue ? _t("Queued for sending; check Outbox for delivery status.") : _t("Draft saved."),
+                { type: result.state === expected ? "success" : "info" });
             this.props.onChanged?.();
             this.props.close();
         } catch (error) { this.state.error = errorText(error); }

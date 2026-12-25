@@ -28,6 +28,10 @@ class TestImapWrite(unittest.TestCase):
         self.dest = transport.wire_key(b"Archive")
 
     def test_flag_is_uid_store_only(self):
+        self.session.flags.side_effect = [
+            {4: {"is_seen": False, "is_flagged": False, "is_deleted": False}},
+            {4: {"is_seen": True, "is_flagged": False, "is_deleted": False}},
+        ]
         writing.set_flag(self.session, self.key, 123, 4, "Seen", True)
         self.session.conn.uid.assert_called_once_with("STORE", "4", "+FLAGS.SILENT", "(\\Seen)")
 

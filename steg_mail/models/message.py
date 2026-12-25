@@ -5,7 +5,7 @@ from datetime import timedelta
 from odoo import _, api, fields, models
 from odoo.exceptions import AccessError, UserError, ValidationError
 
-from ..services import imap_readonly as transport
+from ..services import imap_readonly as transport, sync_plan, mime
 
 ADMIN = "steg_mail.group_steg_mail_admin"
 _logger = logging.getLogger(__name__)
@@ -41,6 +41,9 @@ class MailFolder(models.Model):
     backfill_uid = fields.Char(readonly=True, groups=ADMIN)
     backfill_pending = fields.Boolean(default=True, readonly=True, groups=ADMIN)
     backfill_turn = fields.Boolean(default=True, readonly=True, groups=ADMIN)
+    scan_turn = fields.Integer(default=0, readonly=True, groups=ADMIN)
+    retry_uids = fields.Json(default=lambda self: [], readonly=True, groups=ADMIN)
+    retry_count = fields.Integer(readonly=True, groups=ADMIN)
     indexed_since = fields.Date(readonly=True, groups=ADMIN)
     last_reconcile = fields.Datetime(readonly=True, groups=ADMIN)
     last_attempt = fields.Datetime(readonly=True, groups=ADMIN)
@@ -66,7 +69,8 @@ class MailFolder(models.Model):
             self.write({"uidvalidity": validity, "baseline_uid": uid_string(max(remote, default=0)),
                         "flag_cursor": "0000000000", "incremental_uid": uid_string(max(remote, default=0)),
                         "backfill_uid": uid_string(0), "backfill_pending": True,
-                        "last_reconcile": False, "indexed_since": False})
+                        "last_reconcile": False, "indexed_since": False, "retry_uids": [],
+                        "retry_count": 0, "scan_turn": 0})
         return validity, remote
 
     def _index_headers(self, session, validity, uids, known):
@@ -74,23 +78,34 @@ class MailFolder(models.Model):
         Location = self.env["steg.mail.message.location"].sudo()
         Message = self.env["steg.mail.message"].sudo()
         new_data = session.headers(uids)
-        new_count = 0
-        arrivals = Location.browse()
-        for uid, (metadata, flags) in new_data.items():
+        updates, new_uids, message_values = {}, [], []
+        for uid, (metadata, flags) in sorted(new_data.items()):
             existing = known.get(uid)
             if existing:
-                existing.write(dict(flags, remote_present=True))
+                changes = {key: value for key, value in dict(flags, remote_present=True).items()
+                           if existing[key] != value}
+                if changes:
+                    key = tuple(sorted(changes.items()))
+                    updates.setdefault(key, []).append(existing.id)
                 continue
             vals = dict(metadata, account_id=self.account_id.id)
             vals["size_bytes"] = min(vals["size_bytes"], 2147483647)
-            message = Message.create(vals)
-            location = Location.create(dict(flags, message_id=message.id, folder_id=self.id,
-                                uidvalidity=validity, uid=uid_string(uid), remote_present=True))
-            known[uid] = location
-            new_count += 1
-            if (self.is_inbox and uid > int(self.baseline_uid or 0) and not flags.get("is_deleted")
-                    and not self._steg_is_reindexed_arrival(message)):
-                arrivals |= location
+            new_uids.append(uid)
+            message_values.append(vals)
+        for changes, ids in updates.items():
+            Location.browse(ids).write(dict(changes))
+        messages = Message.create(message_values) if message_values else Message.browse()
+        locations = Location.create([
+            dict(new_data[uid][1], message_id=message.id, folder_id=self.id,
+                 uidvalidity=validity, uid=uid_string(uid), remote_present=True)
+            for uid, message in zip(new_uids, messages)
+        ]) if messages else Location.browse()
+        known.update(zip(new_uids, locations))
+        arrivals = Location.browse()
+        if self.is_inbox:
+            eligible = locations.filtered(lambda loc: int(loc.uid) > int(self.baseline_uid or 0) and not loc.is_deleted)
+            reindexed = self._steg_reindexed_arrival_ids(eligible.mapped("message_id"))
+            arrivals = eligible.filtered(lambda loc: loc.message_id.id not in reindexed)
         if arrivals:
             try:
                 with self.env.cr.savepoint():
@@ -99,23 +114,62 @@ class MailFolder(models.Model):
                 # The mailbox index remains available even if an optional
                 # downstream automation fails. Do not retry unknown events.
                 _logger.warning("STEG Mail post-index event failed for account %s", self.account_id.id)
-        return new_count, set(new_data)
+        return len(new_uids), set(new_data)
+
+    def _steg_reindexed_arrival_ids(self, messages):
+        """Conservative event suppression, never message merging.
+
+        Aggregate minimum IDs for all candidates at once instead of a query
+        for each new message. Keep the same account/key/size semantics.
+        """
+        Message = self.env["steg.mail.message"].sudo()
+        result = set()
+        for field in ("message_id_header", "header_sha256"):
+            candidates = messages.filtered(lambda m: bool(m[field]) and (
+                field == "message_id_header" or not m.message_id_header))
+            if not candidates:
+                continue
+            groups = Message._read_group([
+                ("account_id", "=", self.account_id.id),
+                (field, "in", list(set(candidates.mapped(field)))),
+                ("size_bytes", "in", list(set(candidates.mapped("size_bytes")))),
+            ], [field, "size_bytes"], ["id:min"])
+            first = {(key, size): rid for key, size, rid in groups}
+            result.update(m.id for m in candidates if first.get((m[field], m.size_bytes), m.id) < m.id)
+        return result
 
     def _steg_is_reindexed_arrival(self, message):
-        # Conservative suppression, NOT message deduplication: copied/moved
-        # messages already in this account must not trigger automations again.
-        domain = [("account_id", "=", self.account_id.id), ("id", "<", message.id)]
-        if message.message_id_header:
-            domain += [("message_id_header", "=", message.message_id_header), ("size_bytes", "=", message.size_bytes)]
-        elif message.header_sha256:
-            domain += [("header_sha256", "=", message.header_sha256), ("size_bytes", "=", message.size_bytes)]
-        else:
-            return False
-        return bool(self.env["steg.mail.message"].sudo().search_count(domain, limit=1))
+        return message.id in self._steg_reindexed_arrival_ids(message)
 
     def _steg_new_inbox_locations(self, locations):
         """Extension hook, inside the indexing transaction, for genuinely new UIDs."""
         return None
+
+    def _reconcile_inventory(self, session, remote, scope, since, baseline):
+        """Full server inventory only periodically; local updates in pages."""
+        Location = self.env["steg.mail.message.location"].sudo()
+        remote = session.search() if remote is None else remote
+        missing = (session.search(since) & remote) | {u for u in remote if u > baseline}
+        cursor = 0
+        while True:
+            page = Location.search_read(scope + [("id", ">", cursor)], ["uid", "remote_present"],
+                                        order="id", limit=2000)
+            if not page:
+                break
+            removed, returned = [], []
+            for item in page:
+                uid = int(item["uid"])
+                missing.discard(uid)
+                if item["remote_present"] and uid not in remote:
+                    removed.append(item["id"])
+                elif not item["remote_present"] and uid in remote:
+                    returned.append(item["id"])
+            if removed:
+                Location.browse(removed).write({"remote_present": False})
+            if returned:
+                Location.browse(returned).write({"remote_present": True})
+            cursor = page[-1]["id"]
+        return missing, max(remote, default=0)
 
     def _sync_folder(self, session, since, batch):
         self.ensure_one()
@@ -126,62 +180,56 @@ class MailFolder(models.Model):
         baseline = int(self.baseline_uid or 0)
         high = int(self.incremental_uid or baseline)
         old = int(self.backfill_uid or 0)
-        pending = self.backfill_pending
+        retries = sync_plan.retry_queue(self.retry_uids)
         due = (not self.last_reconcile or self.last_reconcile <= now - timedelta(hours=24)
-               or self.indexed_since != since or self.incremental_uid is False)
+               or self.indexed_since != since or not self.incremental_uid)
         if due:
-            # One complete inventory per day (or after a date/generation change).
-            # This also repairs gaps left by old releases or interrupted fetches.
-            if remote is None:
-                remote = session.search()
-            eligible = (session.search(since) & remote) | {u for u in remote if u > baseline}
-            locations = Location.search(scope)
-            known = {int(loc.uid): loc for loc in locations}
-            locations.filtered(lambda loc: loc.remote_present and int(loc.uid) not in remote).write({"remote_present": False})
-            locations.filtered(lambda loc: not loc.remote_present and int(loc.uid) in remote).write({"remote_present": True})
-            missing = eligible - known.keys()
-            historical = {u for u in missing if u <= baseline}
-            recent = {u for u in missing if u > baseline}
+            missing, remote_max = self._reconcile_inventory(session, remote, scope, since, baseline)
+            # Known/vanished/out-of-history gaps no longer need retries.
+            retries = [uid for uid in retries if uid in missing]
+            untracked = missing - set(retries)
+            historical = {u for u in untracked if u <= baseline}
+            recent = {u for u in untracked if u > baseline}
             old = min(historical) - 1 if historical else baseline
-            high = min(recent) - 1 if recent else max(baseline, max(remote, default=0))
-            pending = bool(historical)
+            high = min(recent) - 1 if recent else max(high, baseline, remote_max)
+            recent_end = max(high, baseline, remote_max)
+            historical_end = baseline
             self.write({"last_reconcile": now, "indexed_since": since})
         else:
-            recent = session.search_range(high + 1)
-            historical = session.search_range(old + 1, baseline, since) if pending else set()
+            uidnext = getattr(session, "uidnext", None)
+            upper = uidnext - 1 if type(uidnext) is int else None
+            recent_end = sync_plan.scan_end(high, upper, batch)
+            recent = session.search_range(high + 1, recent_end)
+            historical_end = sync_plan.scan_end(old, baseline, batch) if self.backfill_pending and old < baseline else old
+            historical = session.search_range(old + 1, historical_end, since) if old < historical_end else set()
 
-        # New arrivals get priority, but historical backfill is never starved.
-        recent = sorted(recent)
-        historical = sorted(historical)
-        reserve = min(len(historical), max(1, batch // 3)) if batch > 1 else (
-            1 if historical and (not recent or self.backfill_turn) else 0)
-        new_uids = recent[:batch - reserve]
-        old_uids = historical[:batch - len(new_uids)]
-        chosen = new_uids + old_uids
-        known = {int(loc.uid): loc for loc in Location.search(scope + [("uid", "in", [uid_string(u) for u in chosen])])}
-        # A previously indexed UID returned by SEARCH is still the same message
-        # in this generation. Revive only the location confirmed by that search.
-        Location.browse([l.id for l in known.values() if not l.remote_present]).write({"remote_present": True})
-        missing = [u for u in chosen if u not in known]
-        new_count, fetched = self._index_headers(session, validity, missing, known)
+        # One bounded batch shared by new messages, historical UIDs and gaps.
+        # A failed header never blocks the rest of the mailbox: it remains in
+        # the persistent retry queue until indexed or confirmed absent.
+        retry_set = set(retries)
+        recent = sorted(set(recent) - retry_set)
+        historical = sorted(set(historical) - retry_set)
+        chosen, turn = sync_plan.allocate(recent, historical, retries, batch, self.scan_turn)
+        attempted_retries = chosen["retry"]
+        existing_retries = session.search_exact(attempted_retries) if attempted_retries else set()
+        absent_retries = set(attempted_retries) - existing_retries
+        requested = chosen["recent"] + chosen["history"] + sorted(existing_retries)
+        known = {int(loc.uid): loc for loc in Location.search(scope + [
+            ("uid", "in", [uid_string(u) for u in requested])])} if requested else {}
+        returned = Location.browse([l.id for l in known.values() if not l.remote_present])
+        if returned:
+            returned.write({"remote_present": True})
+        new_count, fetched = self._index_headers(session, validity, [u for u in requested if u not in known], known)
         complete = set(known) | fetched
+        retries = sync_plan.rotate_retries(retries, attempted_retries, complete | absent_retries)
+        high = sync_plan.advance(high, recent, chosen["recent"], complete, retries, recent_end)
+        old = sync_plan.advance(old, historical, chosen["history"], complete, retries, historical_end)
+        pending = old < baseline
+        # Lower bound for unseen work: only the current scan windows plus gaps.
+        outstanding = len([u for u in recent if u > high]) + len([u for u in historical if u > old]) + len(retries)
 
-        # Advance only through successfully indexed candidates. Never skip a
-        # FETCH gap: the next SEARCH can confirm the UID has disappeared.
-        def advance(cursor, candidates):
-            for uid in candidates:
-                if uid not in complete:
-                    break
-                cursor = uid
-            return cursor
-        high = advance(high, new_uids)
-        old = advance(old, old_uids)
-        remaining_old = [u for u in historical if u > old]
-        remaining_new = [u for u in recent if u > high]
-        pending = bool(remaining_old)
-
-        # Refresh flags on a bounded rotating window instead of loading every
-        # location. Confirm disappearing UIDs with an explicit read-only SEARCH.
+        # Refresh flags on a bounded rotating window. Confirm missing FETCH
+        # entries by exact SEARCH, never infer deletions from a partial response.
         live = scope + [("remote_present", "=", True)]
         cursor = self.flag_cursor or uid_string(0)
         window = Location.search(live + [("uid", ">", cursor)], order="uid", limit=batch)
@@ -189,24 +237,25 @@ class MailFolder(models.Model):
             window |= Location.search(live + [("uid", "<=", cursor)], order="uid", limit=batch - len(window))
         by_uid = {int(loc.uid): loc for loc in window}
         updates = session.flags(list(by_uid))
+        changed = {}
         for uid, vals in updates.items():
             loc = by_uid[uid]
-            changes = {key: value for key, value in vals.items() if loc[key] != value}
+            changes = tuple(sorted((key, value) for key, value in vals.items() if loc[key] != value))
             if changes:
-                loc.write(changes)
+                changed.setdefault(changes, []).append(loc.id)
+        for changes, ids in changed.items():
+            Location.browse(ids).write(dict(changes))
         absent = set(by_uid) - updates.keys()
         if absent:
             absent -= session.search_exact(absent)
             Location.browse([by_uid[u].id for u in absent]).write({"remote_present": False})
-        # Index attachment hints in small batches as flags rotate, including
-        # existing mail. Unsupported metadata never blocks the normal sync.
         if self.account_id.index_attachment_metadata and hasattr(session, "attachment_hints"):
             candidates = (Location.browse([known[u].id for u in fetched if u in known]) | window)
             self._index_attachment_hints(session, candidates)
-        self.write({"last_sync": now, "last_error": False,
-                    "pending_count": len(remaining_old) + len(remaining_new),
+        self.write({"last_sync": now, "last_error": _("Some message headers await retry.") if retries else False,
+                    "pending_count": outstanding, "retry_count": len(retries), "retry_uids": retries,
                     "incremental_uid": uid_string(high), "backfill_uid": uid_string(old),
-                    "backfill_pending": pending, "backfill_turn": not self.backfill_turn,
+                    "backfill_pending": pending, "scan_turn": turn,
                     "flag_cursor": window[-1].uid if window else uid_string(0)})
         return new_count
 
@@ -214,7 +263,7 @@ class MailFolder(models.Model):
         now = fields.Datetime.now()
         cutoff = now - timedelta(days=7)
         selected = locations.filtered(lambda l: l.remote_present and not l.is_deleted
-            and not l.message_id.preview_complete and not l.message_id.attachment_ids
+            and not l.message_id.preview_complete and not l.message_id.attachment_count_actual
             and l.message_id.attachment_index_state not in ("hint", "confirmed")
             and (not l.message_id.attachment_index_attempt or l.message_id.attachment_index_attempt < cutoff))[:20]
         if not selected:
@@ -248,7 +297,7 @@ class MailMessage(models.Model):
     reply_to = fields.Char()
     message_id_header = fields.Char(index=True, copy=False)
     in_reply_to = fields.Char(copy=False)
-    references_header = fields.Text(copy=False)
+    references_header = fields.Text(copy=False, prefetch=False)
     header_sha256 = fields.Char(index=True, copy=False)
     message_date = fields.Datetime(index=True)
     size_bytes = fields.Integer()
@@ -256,14 +305,32 @@ class MailMessage(models.Model):
     remote_available = fields.Boolean(compute="_compute_remote", store=True, index=True)
     is_read = fields.Boolean(compute="_compute_remote", store=True, index=True)
     is_flagged = fields.Boolean(compute="_compute_remote", store=True, index=True)
-    preview_text = fields.Text(readonly=True, copy=False)
+    preview_text = fields.Text(readonly=True, copy=False, prefetch=False)
+    preview_snippet = fields.Char(compute="_compute_preview_snippet", store=True, copy=False)
+
+    @api.depends("preview_text")
+    def _compute_preview_snippet(self):
+        for rec in self:
+            rec.preview_snippet = mime.preview_snippet(rec.preview_text)
+
     preview_cached_at = fields.Datetime(readonly=True, copy=False, index=True)
     attachment_index_state = fields.Selection([("unknown", "Unknown"), ("hint", "IMAP metadata"),
         ("confirmed", "Confirmed MIME")], default="unknown", readonly=True, index=True, copy=False)
     attachment_count_hint = fields.Integer(readonly=True, copy=False)
-    attachment_names_hint = fields.Text(readonly=True, copy=False)
-    attachment_types_hint = fields.Text(readonly=True, copy=False)
+    attachment_names_hint = fields.Text(readonly=True, copy=False, prefetch=False)
+    attachment_types_hint = fields.Text(readonly=True, copy=False, prefetch=False)
     attachment_index_attempt = fields.Datetime(readonly=True, copy=False, groups=ADMIN)
+
+    def init(self):
+        super().init()
+        self.env.cr.execute("""CREATE INDEX IF NOT EXISTS steg_mail_message_account_date_idx
+            ON steg_mail_message (account_id, message_date DESC, id DESC) WHERE merged_into_id IS NULL""")
+        self.env.cr.execute("""CREATE INDEX IF NOT EXISTS steg_mail_message_account_thread_date_idx
+            ON steg_mail_message (account_id, thread_id, message_date DESC, id DESC) WHERE merged_into_id IS NULL""")
+        self.env.cr.execute("""CREATE INDEX IF NOT EXISTS steg_mail_message_account_header_hash_size_idx
+            ON steg_mail_message (account_id, header_sha256, size_bytes, id)""")
+        self.env.cr.execute("""CREATE INDEX IF NOT EXISTS steg_mail_message_account_digest_idx
+            ON steg_mail_message (account_id, content_sha256, id) WHERE merged_into_id IS NULL""")
 
     @api.model
     def _cache_expiry_domain(self):
@@ -296,6 +363,13 @@ class MailLocation(models.Model):
     is_seen = fields.Boolean()
     is_flagged = fields.Boolean()
     is_deleted = fields.Boolean()
+
+    def init(self):
+        super().init()
+        self.env.cr.execute("""CREATE INDEX IF NOT EXISTS steg_mail_location_folder_generation_live_idx
+            ON steg_mail_message_location (folder_id, uidvalidity, remote_present, uid)""")
+        self.env.cr.execute("""CREATE INDEX IF NOT EXISTS steg_mail_location_folder_unread_idx
+            ON steg_mail_message_location (folder_id, remote_present, is_deleted, is_seen, message_id)""")
 
     @api.constrains("message_id", "folder_id")
     def _check_account(self):

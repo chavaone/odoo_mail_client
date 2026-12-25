@@ -1,5 +1,6 @@
 import os
 import logging
+from datetime import timedelta
 
 from odoo import _, api, fields, models
 from odoo.exceptions import AccessError, UserError
@@ -40,13 +41,22 @@ class RuleJob(models.Model):
     matched = fields.Char()
     diagnostic = fields.Char()
 
+    def init(self):
+        super().init()
+        self.env.cr.execute("""CREATE INDEX IF NOT EXISTS steg_mail_rule_job_pending_idx
+            ON steg_mail_rule_job (write_date, id) WHERE state='pending'""")
+
     @api.model
     def _cron_process(self):
         if os.environ.get("STEG_MAIL_ALLOWED_DB") != self.env.cr.dbname:
             return
+        # An interrupted claim is never retried, and becomes visibly uncertain.
+        expired = self.sudo().search([("state", "=", "processing"),
+            ("write_date", "<", fields.Datetime.now() - timedelta(hours=2))], limit=100)
+        expired.write({"state": "uncertain", "diagnostic": _("Interrupted job; verify on server before retrying.")})
         # A persistent claim prevents a crash after a MOVE from redoing it.
         for _index in range(10):
-            self.env.cr.execute("SELECT id FROM steg_mail_rule_job WHERE state='pending' ORDER BY id FOR UPDATE SKIP LOCKED LIMIT 1")
+            self.env.cr.execute("SELECT id FROM steg_mail_rule_job WHERE state='pending' ORDER BY write_date, id FOR UPDATE SKIP LOCKED LIMIT 1")
             found = self.env.cr.fetchone()
             if not found:
                 return
@@ -73,7 +83,7 @@ class RuleJob(models.Model):
         self.ensure_one()
         account, loc = self.account_id, self.location_id
         if (not account.active or not account.sync_enabled or not account.rules_enabled or not account.imap_write_enabled
-                or loc.account_id != account or not loc.remote_present or loc.is_deleted or not loc.folder_id.is_inbox
+                or loc.account_id != account or not loc.remote_present or loc.is_deleted or not loc.folder_id.is_inbox or not loc.folder_id.present
                 or loc.folder_id.uidvalidity != loc.uidvalidity):
             self.write({"state": "skipped", "diagnostic": _("Rule processing disabled or source no longer current.")})
             return True
@@ -113,16 +123,23 @@ class RuleJob(models.Model):
         attempted = False
         try:
             with account._connection() as session:
+                writer = imap_write.SelectedMailbox(session)
                 for flag, value in (("Seen", plan["seen"]), ("Flagged", plan["star"])):
                     if value is not None:
-                        attempted = True
-                        updates = imap_write.set_flag(session, loc.folder_id.wire_key, loc.uidvalidity, loc.uid, flag, value)
-                        if updates:
-                            loc.write(updates)
+                        uid, previous = writer.prepare(loc.folder_id.wire_key, loc.uidvalidity, loc.uid)
+                        attempted = attempted or previous.get("is_seen" if flag == "Seen" else "is_flagged") != value
+                        updates = writer.flag(uid, previous, flag, value)
+                        changes = {key: val for key, val in updates.items() if loc[key] != val}
+                        if changes:
+                            loc.write(changes)
                 if destination:
+                    uid, _previous = writer.prepare(loc.folder_id.wire_key, loc.uidvalidity, loc.uid)
+                    if not writer.supports_move():
+                        raise transport.MailError("Server does not support UID MOVE.")
                     attempted = True
-                    imap_write.move(session, loc.folder_id.wire_key, loc.uidvalidity, loc.uid, destination.wire_key)
+                    writer.move(uid, destination.wire_key)
                     loc.remote_present = False
+                    destination.last_attempt = False
             self.state = "done"
         except transport.MailError as exc:
             self.write({"state": "uncertain" if attempted else "failed", "diagnostic": str(exc)})

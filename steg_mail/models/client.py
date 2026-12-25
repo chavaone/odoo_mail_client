@@ -17,21 +17,24 @@ class MailClient(models.Model):
     _inherit = "steg.mail.message"
 
     @api.model
-    def _client_accounts(self):
-        if not self.env.user.has_group(USER):
+    def _client_accounts_with_roles(self):
+        if not self.env.user.active or self.env.user.share or not self.env.user.has_group(USER):
             raise AccessError(_("You do not have access to the mail client."))
         # Explicit membership even when the ordinary configuration rule lets an
-        # administrator inspect ALL account settings. Return only allowed IDs.
+        # administrator inspect ALL account settings. Never cache across RPCs.
         memberships = self.env["steg.mail.account.access"].sudo().search([("user_id", "=", self.env.uid)])
-        return self.env["steg.mail.account"].search([("id", "in", memberships.mapped("account_id").ids), ("active", "=", True)])
+        roles = {member.account_id.id: member.role for member in memberships}
+        accounts = self.env["steg.mail.account"].search([("id", "in", list(roles)), ("active", "=", True)])
+        return accounts, roles
+
+    @api.model
+    def _client_accounts(self):
+        return self._client_accounts_with_roles()[0]
 
     @api.model
     def _client_editable_accounts(self):
-        accounts = self._client_accounts()
-        memberships = self.env["steg.mail.account.access"].sudo().search([
-            ("user_id", "=", self.env.uid), ("account_id", "in", accounts.ids),
-            ("role", "in", ["editor", "manager"])])
-        return accounts.filtered(lambda account: account.id in memberships.mapped("account_id").ids)
+        accounts, roles = self._client_accounts_with_roles()
+        return accounts.filtered(lambda account: roles.get(account.id) in ("editor", "manager"))
 
     @api.model
     def _client_record(self, message_id, editing=False):
@@ -81,7 +84,7 @@ class MailClient(models.Model):
 
     @api.model
     def mailbox_state(self):
-        accounts = self._client_accounts()
+        accounts, roles = self._client_accounts_with_roles()
         folders = self.env["steg.mail.folder"].search([
             ("account_id", "in", accounts.ids), ("present", "=", True)], order="account_id, name")
         counts = self.env["steg.mail.message.location"]._read_group([
@@ -89,8 +92,11 @@ class MailClient(models.Model):
             ("is_seen", "=", False)], ["folder_id"], ["message_id:count_distinct"])
         unread = {folder.id: count for folder, count in counts}
         result = []
+        folder_ids_by_account = {}
+        for folder in folders:
+            folder_ids_by_account.setdefault(folder.account_id.id, []).append(folder.id)
         for account in accounts:
-            account_folders = folders.filtered(lambda folder: folder.account_id == account)
+            account_folders = folders.browse(folder_ids_by_account.get(account.id, []))
             names = set(account_folders.mapped("name"))
             formatted = []
             for folder in account_folders:
@@ -107,7 +113,7 @@ class MailClient(models.Model):
                     "trash": folder.is_trash, "special": folder.is_special, "unread": unread.get(folder.id, 0),
                 })
             formatted.sort(key=lambda f: (not f["inbox"], f["name"].casefold()))
-            result.append({"id": account.id, "name": account.name, "email": account.email,
+            result.append({"id": account.id, "name": account.name, "email": account.email, "role": roles[account.id],
                            "status": account.sync_status, "last_sync": fields.Datetime.to_string(account.last_sync) if account.last_sync else False,
                            "folders": formatted})
         return {"accounts": result, "can_configure": self.env.user.has_group(ADMIN),
@@ -160,32 +166,78 @@ class MailClient(models.Model):
             "to": self.email_to or "", "date": fields.Datetime.to_string(self.message_date) if self.message_date else False,
             "account": self.account_id.name, "account_id": self.account_id.id,
             "read": self.is_read, "flagged": self.is_flagged, "available": self.remote_available,
-            "snippet": " ".join((self.preview_text or "").split())[:160],
-            "size": self.size_bytes, "attachment_count": len(self.attachment_ids) or self.attachment_count_hint,
-            "attachment_known": self.preview_complete or bool(self.attachment_ids) or self.attachment_index_state in ("hint", "confirmed"),
+            "snippet": self.preview_snippet or "",
+            "size": self.size_bytes, "attachment_count": self.attachment_count_actual or self.attachment_count_hint,
+            "attachment_known": self.preview_complete or bool(self.attachment_count_actual) or self.attachment_index_state in ("hint", "confirmed"),
             "attachment_hint": self.attachment_index_state == "hint",
             "thread_count": thread_count,
         }
 
+    def _client_rows(self, counts=None, folder_id=False):
+        if not self:
+            return []
+        names = ["thread_id", "subject", "email_from", "email_to", "message_date", "account_id",
+                 "is_read", "is_flagged", "remote_available", "preview_snippet", "size_bytes",
+                 "attachment_count_actual", "attachment_count_hint", "preview_complete", "attachment_index_state"]
+        if "local_origin" in self._fields:
+            names.append("local_origin")
+        # Odoo 18 fetches these stored columns in one query; large body fields
+        # are explicitly non-prefetched, and remain available in the detail view.
+        self.fetch(names)
+        self.mapped("account_id").fetch(["name"])
+        rows = [msg._client_row((counts or {}).get(msg.id, 1)) for msg in self]
+        if folder_id:
+            # One message may have different flag values in different folders.
+            # Display the flags of the selected remote folder, not the global
+            # aggregate used by unified views and the advanced search.
+            grouped = self.env["steg.mail.message.location"]._read_group([
+                ("message_id", "in", self.ids), ("folder_id", "=", folder_id),
+                ("remote_present", "=", True), ("is_deleted", "=", False)],
+                ["message_id", "is_seen", "is_flagged"], ["id:count"])
+            flags = {}
+            for msg, seen, starred, _count in grouped:
+                prior = flags.get(msg.id, (True, False))
+                flags[msg.id] = (prior[0] and bool(seen), prior[1] or bool(starred))
+            for row in rows:
+                if row["id"] in flags:
+                    row["read"], row["flagged"] = flags[row["id"]]
+        return rows
+
+    @api.model
+    def _client_grouped_rows(self, domain, offset, folder_id=False):
+        # Query 1: the page of conversation keys and latest visible dates.
+        groups = self._read_group(domain, ["thread_id"], ["message_date:max", "id:count", "id:max"],
+                                  offset=offset, limit=PAGE_SIZE + 1,
+                                  order="message_date:max DESC, id:max DESC")
+        page = groups[:PAGE_SIZE]
+        if not page:
+            return [], False
+        # Query 2: choose the maximum ID *at the maximum matching date* for
+        # all page conversations. MAX(id) alone is not the latest message.
+        # Avoid one ORM search per conversation and keep the original domain.
+        # MAX ignores NULL dates when the conversation contains dated messages.
+        candidates = expression.OR([
+            [("thread_id", "=", thread.id or False), ("message_date", "=", latest or False)]
+            for thread, latest, _count, _id in page])
+        winners = self._read_group(expression.AND([domain, candidates]), ["thread_id"], ["id:max"])
+        ids = {thread.id or False: rid for thread, rid in winners}
+        ordered = [ids[key] for thread, _date, _count, _id in page
+                   for key in [thread.id or False] if key in ids]
+        counts = {ids[key]: count for thread, _date, count, _id in page
+                  for key in [thread.id or False] if key in ids}
+        return self.browse(ordered)._client_rows(counts, folder_id=folder_id), len(groups) > PAGE_SIZE
+
     @api.model
     def mailbox_list(self, mode="inbox", account_id=False, folder_id=False, query="", offset=0, grouped=True, advanced=None):
-        if type(offset) is not int or offset < 0 or offset > 100000:
+        if type(offset) is not int or offset < 0 or offset > 100000 or type(grouped) is not bool:
             raise UserError(_("Invalid page."))
         domain = self._client_advanced_domain(advanced) if advanced is not None else self._client_domain(mode, account_id, folder_id, query)
-        rows = []
+        selected_folder = folder_id if advanced is None and mode == "folder" else False
         if grouped:
-            groups = self._read_group(domain, ["thread_id"], ["message_date:max", "id:count", "id:max"],
-                                      offset=offset, limit=PAGE_SIZE + 1,
-                                      order="message_date:max DESC, id:max DESC")
-            for thread, _date, count, _id in groups[:PAGE_SIZE]:
-                latest = self.search(expression.AND([domain, [("thread_id", "=", thread.id or False)]]),
-                                     order="message_date desc, id desc", limit=1)
-                if latest:
-                    rows.append(latest._client_row(count))
-            more = len(groups) > PAGE_SIZE
+            rows, more = self._client_grouped_rows(domain, offset, selected_folder)
         else:
             records = self.search(domain, order="message_date desc, id desc", offset=offset, limit=PAGE_SIZE + 1)
-            rows = [msg._client_row() for msg in records[:PAGE_SIZE]]
+            rows = records[:PAGE_SIZE]._client_rows(folder_id=selected_folder)
             more = len(records) > PAGE_SIZE
         return {"rows": rows, "more": more, "page_size": PAGE_SIZE}
 
@@ -216,18 +268,12 @@ class MailClient(models.Model):
         except transport.MailError as exc:
             raise UserError(str(exc)) from None
         messages = self.search([("id", "in", list(ids)), ("merged_into_id", "=", False)], order="message_date desc, id desc")
-        return {"rows": [msg._client_row() for msg in messages], "more": False,
+        return {"rows": messages._client_rows(folder_id=folder.id), "more": False,
                 "limited": len(matches) > REMOTE_LIMIT, "matched": len(matches), "page_size": REMOTE_LIMIT}
 
     @api.model
     def mailbox_message(self, message_id, refresh=False):
-        if type(message_id) is not int or message_id <= 0:
-            raise UserError(_("Invalid message."))
-        accounts = self._client_accounts()
-        message = self.search([("id", "=", message_id), ("account_id", "in", accounts.ids)], limit=1)
-        if not message:
-            raise AccessError(_("This message is not available."))
-        message = message._canonical()
+        message = self._client_record(message_id)
         error = False
         if (not message.preview_complete or refresh) and message.remote_available:
             try:
@@ -242,7 +288,7 @@ class MailClient(models.Model):
                                        order="message_date desc, id desc", limit=101)
         else:
             conversation = message
-        items = [m._client_row() for m in conversation[:100]]
+        items = conversation[:100]._client_rows()
         if message.id not in {m["id"] for m in items}:
             items.append(message._client_row())
         return dict(message._client_row(), cc=message.email_cc or "", reply_to=message.reply_to or "",

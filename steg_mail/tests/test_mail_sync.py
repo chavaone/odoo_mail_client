@@ -78,8 +78,16 @@ class TestMailSync(TransactionCase):
         remote.uids |= {6, 7}
         remote.failed_uids = {6}
         self.assertEqual(folder._sync_folder(remote, since, 10), 1)
-        self.assertEqual(int(folder.incremental_uid), 5)
+        self.assertEqual(int(folder.incremental_uid), 7)
+        self.assertEqual(folder.retry_uids, [6])
+        self.assertEqual(folder.retry_count, 1)
+        remote.uids.add(8)
+        self.assertEqual(folder._sync_folder(remote, since, 10), 1)
+        self.assertEqual(int(folder.incremental_uid), 8)
+        self.assertEqual(folder.retry_uids, [6])
         remote.failed_uids.clear()
         self.assertEqual(folder._sync_folder(remote, since, 10), 1)
-        self.assertEqual(int(folder.incremental_uid), 7)
+        self.assertEqual(int(folder.incremental_uid), 8)
+        self.assertEqual(folder.retry_uids, [])
+        self.assertEqual(folder.retry_count, 0)
         self.assertEqual(remote.full_searches, before)

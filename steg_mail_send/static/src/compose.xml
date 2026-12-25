@@ -11,6 +11,7 @@
                                 t-att-selected="a.id === state.accountId" t-esc="a.email"/>
                     </select>
                 </label>
+                <div t-if="state.signatureNotice" class="small text-warning" t-esc="state.signatureNotice"/>
                 <RecipientField label="'To'" value="state.data.to || ''" accountId="state.accountId" disabled="state.busy"
                     onChange="value => this.changeRecipient('to',value)" onBlur="() => this.suggestTargets()"/>
                 <RecipientField label="'Cc'" value="state.data.cc || ''" accountId="state.accountId" disabled="state.busy"

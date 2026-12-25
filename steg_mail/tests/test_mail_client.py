@@ -70,6 +70,8 @@ class TestMailClient(TransactionCase):
         attachments = result.attachment_ids
         self.assertEqual(len(attachments), 1)
         self.assertEqual(attachments.name, "test.txt")
+        self.assertEqual(result.attachment_count_actual, 1)
+        self.assertEqual(result.preview_snippet, "example")
         with self.assertRaises(AccessError):
             attachments.with_user(self.admin).read(["name"])
 
@@ -85,3 +87,30 @@ class TestMailClient(TransactionCase):
             rpc.mailbox_list(grouped=False, advanced={"accounts":[self.b.id]})
         with self.assertRaises(AccessError):
             rpc.mailbox_list(grouped=False, advanced={"folders":[self.fb.id]})
+
+    def test_grouping_uses_latest_matching_date_not_highest_id(self):
+        rpc = self.env["steg.mail.message"].with_user(self.reader)
+        self.reply.sudo().message_date = "2026-03-01 09:00:00"
+        self.parent.sudo().message_date = "2026-02-01 09:00:00"
+        groups = rpc.mailbox_list(grouped=True)["rows"]
+        self.assertEqual([row["id"] for row in groups], [self.reply.id])
+        self.assertEqual(groups[0]["thread_count"], 2)
+        groups = rpc.mailbox_list(query="Re:", grouped=True)["rows"]
+        self.assertEqual([row["id"] for row in groups], [self.reply.id])
+        self.assertEqual(groups[0]["thread_count"], 1)
+
+    def test_selected_folder_uses_its_own_flags(self):
+        rpc = self.env["steg.mail.message"].with_user(self.reader)
+        self.parent.sudo().location_ids.write({"is_seen": False, "is_flagged": False})
+        self.env["steg.mail.message.location"].sudo().create({
+            "message_id": self.parent.id, "folder_id": self.fc.id,
+            "uid": "0000000005", "uidvalidity": "0000000001", "is_seen": True, "is_flagged": True,
+        })
+        archived = rpc.mailbox_list(mode="folder", folder_id=self.fc.id, grouped=False)["rows"]
+        self.assertEqual(len(archived), 1)
+        self.assertTrue(archived[0]["read"])
+        self.assertTrue(archived[0]["flagged"])
+        inbox = rpc.mailbox_list(mode="folder", folder_id=self.fa.id, grouped=False)["rows"]
+        parent_row = next(row for row in inbox if row["id"] == self.parent.id)
+        self.assertFalse(parent_row["read"])
+        self.assertFalse(parent_row["flagged"])

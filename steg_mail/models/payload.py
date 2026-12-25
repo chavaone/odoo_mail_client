@@ -1,3 +1,5 @@
+import hashlib
+
 from odoo import _, api, fields, models
 from odoo.exceptions import UserError
 
@@ -8,7 +10,7 @@ from .message import uid_string
 
 def _inspect_safely(raw):
     try:
-        return mime.inspect_message(raw)
+        return mime.inspect_message(raw, include_data=False)
     except (ValueError, TypeError, UnicodeError, LookupError, RecursionError, IndexError):
         raise UserError(_("The message has an unsupported or malformed MIME structure.")) from None
 
@@ -33,23 +35,36 @@ class MailAttachment(models.Model):
         record = self.message_id._canonical()
         # Fetch via the authorized normal-user message; never trust a client-supplied path.
         raw = record._fetch_complete_raw()
-        payload = _inspect_safely(raw)
-        if record.content_sha256 and payload["sha256"] != record.content_sha256:
+        if record.content_sha256 and hashlib.sha256(raw).hexdigest() != record.content_sha256:
             raise UserError(_("The message has changed. Synchronize before downloading."))
-        for part in payload["attachments"]:
-            if part["part_key"] == self.part_key:
-                self.check_access("read")
-                record.check_access("read")
-                return part["name"], part["data"]
+        try:
+            part = mime.extract_attachment(raw, self.part_key)
+        except (ValueError, TypeError, UnicodeError, LookupError, RecursionError, IndexError):
+            raise UserError(_("The message has an unsupported or malformed MIME structure.")) from None
+        if part is not None:
+            self.check_access("read")
+            record.check_access("read")
+            return part
         raise UserError(_("Attachment is no longer available."))
 
 
 class MailMessagePayload(models.Model):
     _inherit = "steg.mail.message"
 
-    preview_html = fields.Text(readonly=True, copy=False)
+    preview_html = fields.Text(readonly=True, copy=False, prefetch=False)
     preview_complete = fields.Boolean(readonly=True, copy=False, default=False)
     attachment_ids = fields.One2many("steg.mail.attachment", "message_id", copy=False)
+    attachment_count_actual = fields.Integer(compute="_compute_attachment_count", store=True, copy=False)
+
+    @api.depends("attachment_ids")
+    def _compute_attachment_count(self):
+        # Aggregate actual attachment metadata without materializing every part.
+        groups = self.env["steg.mail.attachment"].sudo()._read_group(
+            [("message_id", "in", self.ids)], ["message_id"], ["id:count"])
+        counts = {record.id: count for record, count in groups}
+        for rec in self:
+            rec.attachment_count_actual = counts.get(rec.id, 0)
+
 
     def _fetch_complete_raw(self):
         self.ensure_one()
@@ -116,13 +131,18 @@ class MailMessagePayload(models.Model):
                       "attachment_types_hint": "\n".join(item["mimetype"] for item in payload["attachments"])})
         Attachment = self.env["steg.mail.attachment"].sudo()
         indexed = {a.part_key: a for a in target.attachment_ids}
+        new = []
         for item in payload["attachments"]:
             values = {key: value for key, value in item.items() if key != "data"}
             previous = indexed.get(item["part_key"])
             if previous:
-                previous.write(values)
+                changes = {key: value for key, value in values.items() if previous[key] != value}
+                if changes:
+                    previous.write(changes)
             else:
-                Attachment.create(dict(values, message_id=target.id))
+                new.append(dict(values, message_id=target.id))
+        if new:
+            Attachment.create(new)
         return self.browse(target.id)._canonical()
 
     def _load_payload(self, refresh=False):

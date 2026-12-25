@@ -91,6 +91,11 @@ def extract_text(safe_html):
     return "".join(parser.parts)[:MAX_BODY_CHARS].strip()
 
 
+def preview_snippet(value, limit=160):
+    """Small stored list preview; avoid fetching the full body on every page."""
+    return " ".join((value or "").strip()[:limit * 8].split())[:limit]
+
+
 def thread_tokens(*values):
     # Reference headers, in-reply-to and own ID. No subject-only linkage.
     tokens = []
@@ -132,11 +137,10 @@ def _bytes_for(part):
     return result
 
 
-def _attachments(part, body_parts, path="1", depth=0):
-    # Skip multipart alternatives that constitute the body, but include inline files
-    # and attachment message/rfc822 as an opaque downloadable file.
+def _attachment_parts(part, body_parts, path="1", depth=0):
+    # Do not silently call deeply nested, incompletely inspected mail attachment-free.
     if depth > 30:
-        return
+        raise ValueError("MIME nesting exceeds the safety limit.")
     if part in body_parts:
         return
     disposition = part.get_content_disposition()
@@ -147,20 +151,38 @@ def _attachments(part, body_parts, path="1", depth=0):
         not part.is_multipart() and part.get_content_maintype() not in ("text", "multipart")
     )
     if is_attachment:
-        data = _bytes_for(part)
         default = "attached-message.eml" if part.get_content_type() == "message/rfc822" else f"attachment-{path}.bin"
-        yield {
+        yield part, {
             "part_key": path, "name": safe_filename(filename, default),
-            "mimetype": part.get_content_type(), "size_bytes": len(data),
-            "inline": disposition == "inline", "data": data,
+            "mimetype": part.get_content_type(), "inline": disposition == "inline",
         }
         return
     if part.is_multipart():
         for i, child in enumerate(part.iter_parts(), 1):
-            yield from _attachments(child, body_parts, f"{path}.{i}", depth + 1)
+            yield from _attachment_parts(child, body_parts, f"{path}.{i}", depth + 1)
 
 
-def inspect_message(raw):
+def _attachments(part, body_parts, include_data=True):
+    for mime_part, metadata in _attachment_parts(part, body_parts):
+        content = _bytes_for(mime_part)
+        metadata["size_bytes"] = len(content)
+        if include_data:
+            metadata["data"] = content
+        yield metadata
+
+
+def extract_attachment(raw, part_key):
+    """Decode only the selected MIME part, not every binary in the message."""
+    msg = BytesParser(policy=policy.default).parsebytes(raw)
+    plain = msg.get_body(preferencelist=("plain",))
+    rich = msg.get_body(preferencelist=("html",))
+    for part, metadata in _attachment_parts(msg, [p for p in (plain, rich) if p is not None]):
+        if metadata["part_key"] == part_key:
+            return metadata["name"], _bytes_for(part)
+    return None
+
+
+def inspect_message(raw, include_data=True):
     msg = BytesParser(policy=policy.default).parsebytes(raw)
     plain = msg.get_body(preferencelist=("plain",))
     rich = msg.get_body(preferencelist=("html",))
@@ -172,5 +194,5 @@ def inspect_message(raw):
         "sha256": hashlib.sha256(raw).hexdigest(),
         "text": text[:MAX_BODY_CHARS] + ("\n[Preview truncated]" if len(text) > MAX_BODY_CHARS else ""),
         "html": safe,
-        "attachments": list(_attachments(msg, [p for p in (plain, rich) if p is not None])),
+        "attachments": list(_attachments(msg, [p for p in (plain, rich) if p is not None], include_data=include_data)),
     }

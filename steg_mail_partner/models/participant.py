@@ -43,13 +43,12 @@ class MailMessageParticipant(models.Model):
 
     def _steg_mail_index_participants(self):
         Participant = self.env["steg.mail.participant"].sudo()
-        for message in self.sudo():
-            if message.steg_mail_participants_indexed:
-                continue
-            values = []
+        messages = self.sudo().filtered(lambda message: not message.steg_mail_participants_indexed)
+        values = []
+        for message in messages:
             for field, role in (("email_from", "from"), ("email_to", "to"), ("email_cc", "cc")):
                 values.extend({"message_id": message.id, "role": role, "address": address}
                               for address in extract_addresses(message[field]))
-            if values:
-                Participant.create(values)
-            message.steg_mail_participants_indexed = True
+        if values:
+            Participant.create(values)
+        messages.write({"steg_mail_participants_indexed": True})

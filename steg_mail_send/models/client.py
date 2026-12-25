@@ -15,7 +15,7 @@ class Client(models.Model):
     @api.model
     def mailbox_state(self):
         result = super().mailbox_state()
-        editable = set(self._client_editable_accounts().ids)
+        editable = {a["id"] for a in result["accounts"] if a["role"] in ("editor", "manager")}
         accounts = self.env["steg.mail.account"].sudo().browse([a["id"] for a in result["accounts"]])
         by_id = {a.id: a for a in accounts}
         for item in result["accounts"]:
@@ -153,7 +153,7 @@ class Client(models.Model):
             raise AccessError(_("IMAP changes are disabled for this mailbox."))
         if type(location_id) is not int:
             raise UserError(_("Select a specific remote location."))
-        location = message.location_ids.filtered(lambda l: l.id == location_id and l.remote_present and not l.is_deleted)
+        location = message.location_ids.filtered(lambda l: l.id == location_id and l.remote_present and not l.is_deleted and l.folder_id.present)
         if not location:
             raise AccessError(_("Remote location unavailable."))
         location = location.sudo()
@@ -164,10 +164,11 @@ class Client(models.Model):
                 with account._connection() as session:
                     flags = imap_write.set_flag(session, location.folder_id.wire_key, location.uidvalidity,
                                                 location.uid, operation, value)
-                if flags:
-                    location.write(flags)
+                changes = {key: value for key, value in flags.items() if location[key] != value}
+                if changes:
+                    location.write(changes)
             except transport.MailError as exc:
-                raise UserError(str(exc)) from None
+                raise UserError(_("%(reason)s Verify the remote mailbox before retrying.", reason=str(exc))) from None
         elif operation == "MOVE" and type(value) is int:
             destination = self._client_folder(value, self._client_accounts()).sudo()
             if destination.account_id != account or destination == location.folder_id:
@@ -176,9 +177,10 @@ class Client(models.Model):
                 with account._connection() as session:
                     imap_write.move(session, location.folder_id.wire_key, location.uidvalidity, location.uid, destination.wire_key)
                 location.remote_present = False
+                destination.last_attempt = False
                 # A verified destination UID will be discovered during normal sync.
             except transport.MailError as exc:
-                raise UserError(str(exc)) from None
+                raise UserError(_("%(reason)s Verify the remote mailbox before retrying.", reason=str(exc))) from None
         else:
             raise UserError(_("Invalid IMAP operation."))
         return self.mailbox_message(message.id)

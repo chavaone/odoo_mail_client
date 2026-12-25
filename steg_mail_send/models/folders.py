@@ -13,14 +13,13 @@ class FolderClient(models.Model):
 
     @api.model
     def _client_manager_accounts(self):
-        members = self.env["steg.mail.account.access"].sudo().search([
-            ("user_id", "=", self.env.uid), ("role", "=", "manager")])
-        return self._client_accounts().filtered(lambda a: a.id in members.mapped("account_id").ids)
+        accounts, roles = self._client_accounts_with_roles()
+        return accounts.filtered(lambda a: roles.get(a.id) == "manager")
 
     @api.model
     def mailbox_state(self):
         result = super().mailbox_state()
-        managers = set(self._client_manager_accounts().ids)
+        managers = {a["id"] for a in result["accounts"] if a["role"] == "manager"}
         accounts = self.env["steg.mail.account"].sudo().browse([a["id"] for a in result["accounts"]])
         by_id = {a.id: a for a in accounts}
         for item in result["accounts"]:
@@ -29,9 +28,18 @@ class FolderClient(models.Model):
             item["archive_id"] = account.imap_archive_folder_id.id or False
             item["trash_id"] = account.imap_trash_folder_id.id or False
             protected = account.smtp_sent_folder_id | account.imap_archive_folder_id | account.imap_trash_folder_id
+            protected_ids = set(protected.ids)
+            # Hide forbidden renames before the manager opens the dialog, also
+            # when a protected special mailbox is a descendant of this folder.
+            protected_names = set()
+            for f in account.folder_ids.filtered(lambda f: f.present and (
+                    f.is_inbox or f.is_sent or f.is_special or f.id in protected_ids)):
+                protected_names.add(f.name)
+                if f.delimiter:
+                    parts = f.name.split(f.delimiter)
+                    protected_names.update(f.delimiter.join(parts[:i]) for i in range(1, len(parts)))
             for folder in item["folders"]:
-                folder["can_rename"] = item["can_manage_folders"] and not (
-                    folder["inbox"] or folder["sent"] or folder["special"] or folder["id"] in protected.ids)
+                folder["can_rename"] = item["can_manage_folders"] and folder["name"] not in protected_names
         return result
 
     @api.model
@@ -47,8 +55,8 @@ class FolderClient(models.Model):
             raise UserError(_("Enter a non-empty folder name of at most 160 characters."))
         try:
             segment = transport.encode_name(name)
-        except transport.MailError as exc:
-            raise UserError(str(exc)) from None
+        except (transport.MailError, UnicodeError) as exc:
+            raise UserError(_("Unsupported IMAP folder name.")) from None
         if not account._lock():
             raise UserError(_("Mailbox busy. Try again."))
         Folder = self.env["steg.mail.folder"].sudo()

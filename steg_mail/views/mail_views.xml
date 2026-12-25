@@ -58,6 +58,7 @@
                                     <field name="name" readonly="1"/><field name="present" readonly="1"/>
                                     <field name="selectable" readonly="1"/><field name="sync_enabled"/>
                                     <field name="pending_count" readonly="1" groups="steg_mail.group_steg_mail_admin"/>
+                                    <field name="retry_count" readonly="1" groups="steg_mail.group_steg_mail_admin" optional="show"/>
                                     <field name="backfill_pending" readonly="1" groups="steg_mail.group_steg_mail_admin" optional="hide"/>
                                     <field name="last_reconcile" readonly="1" groups="steg_mail.group_steg_mail_admin" optional="hide"/>
                                     <field name="last_sync" readonly="1"/><field name="last_error" readonly="1" groups="steg_mail.group_steg_mail_admin"/>

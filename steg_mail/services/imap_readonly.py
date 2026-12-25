@@ -12,6 +12,8 @@ from email.parser import BytesParser
 from email.utils import parsedate_to_datetime
 from html.parser import HTMLParser
 
+MAX_UID = 4294967295
+MAX_HEADER_BYTES = 1024 * 1024
 SECRET_RE = re.compile(r"^STEG_MAIL_SECRET_[A-Z0-9_]+$")
 HEADER_FIELDS = "DATE FROM TO CC REPLY-TO SUBJECT MESSAGE-ID IN-REPLY-TO REFERENCES CONTENT-TYPE"
 MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
@@ -92,8 +94,11 @@ def wire_key(raw):
 
 
 def mailbox_arg(key):
-    raw = base64.b64decode(key, validate=True)
-    if any(c in raw for c in (b"\r", b"\n", b"\0")):
+    try:
+        raw = base64.b64decode(key, validate=True)
+    except (ValueError, TypeError):
+        raise MailError("Unsupported IMAP folder name.") from None
+    if not raw or any(c in raw for c in (b"\r", b"\n", b"\0")):
         raise MailError("Unsupported IMAP folder name.")
     return b'"' + raw.replace(b"\\", b"\\\\").replace(b'"', b'\\"') + b'"'
 
@@ -131,8 +136,9 @@ def parse_list(data):
 
 
 def _uid(meta):
-    match = re.search(rb"\bUID\s+(\d+)\b", meta, re.I)
-    return int(match.group(1)) if match else None
+    match = re.search(rb"\bUID\s+(\d{1,10})\b", meta, re.I)
+    uid = int(match.group(1)) if match else 0
+    return uid if 0 < uid <= MAX_UID else None
 
 
 def _flags(meta):
@@ -151,7 +157,7 @@ def fetch_literals(data):
         if isinstance(part, tuple):
             if current is not None:
                 yield current
-            current = (part[0], part[1])
+            current = part if len(part) == 2 and all(isinstance(item, bytes) for item in part) else None
         elif current is not None and isinstance(part, bytes):
             # A new non-literal FETCH entry starts with sequence number + "(".
             if re.match(rb"^\d+\s+\(", part):
@@ -182,7 +188,7 @@ def _header_date(value, meta):
 
 
 def parse_headers(raw, meta):
-    if len(raw) > 1024 * 1024:
+    if len(raw) > MAX_HEADER_BYTES:
         raise MailError("Message header exceeds the safety limit.")
     msg = BytesParser(policy=policy.default).parsebytes(raw, headersonly=True)
 
@@ -254,6 +260,7 @@ def text_preview(raw, limit=120000):
 class ReadOnlyIMAP:
     def __init__(self, conn):
         self.conn = conn
+        self.uidnext = None
 
     def folders(self):
         return parse_list(_check(self.conn.list('""', '*')))
@@ -267,6 +274,16 @@ class ReadOnlyIMAP:
                 raise ValueError
         except (ValueError, TypeError, IndexError):
             raise MailError("Missing or invalid UIDVALIDITY.") from None
+        # UIDNEXT is optional. Only use a valid snapshot from this EXAMINE;
+        # providers omitting it fall back to the original unbounded UID search.
+        self.uidnext = None
+        try:
+            _code, values = self.conn.response("UIDNEXT")
+            candidate = int(values[-1])
+            if 0 < candidate <= MAX_UID:
+                self.uidnext = candidate
+        except (ValueError, TypeError, IndexError):
+            pass
         return value
 
     def search(self, since=None):
@@ -296,6 +313,10 @@ class ReadOnlyIMAP:
 
     @staticmethod
     def _search_uids(data):
+        # A missing untagged SEARCH response is not proof of an empty folder.
+        # RFC SEARCH with no matches contains an explicit empty byte response.
+        if not data or not any(isinstance(chunk, bytes) for chunk in data):
+            raise MailError("Missing IMAP SEARCH response.")
         try:
             values = {int(word) for chunk in data if chunk for word in chunk.split()}
         except (ValueError, TypeError):
@@ -322,12 +343,17 @@ class ReadOnlyIMAP:
         requested = set(uids)
         seq = ",".join(str(uid) for uid in sorted(requested))
         data = _check(self.conn.uid("FETCH", seq,
-                    f"(UID FLAGS INTERNALDATE RFC822.SIZE BODY.PEEK[HEADER.FIELDS ({HEADER_FIELDS})])"))
+                    f"(UID FLAGS INTERNALDATE RFC822.SIZE BODY.PEEK[HEADER.FIELDS ({HEADER_FIELDS})]<0.{MAX_HEADER_BYTES + 1}>)"))
         result = {}
         for meta, raw in fetch_literals(data):
             uid = _uid(meta)
             if uid in requested:
-                result[uid] = (parse_headers(raw, meta), _flags(meta))
+                try:
+                    result[uid] = (parse_headers(raw, meta), _flags(meta))
+                except (MailError, ValueError, UnicodeError, LookupError, TypeError, IndexError, RecursionError):
+                    # Isolate a malformed/missing individual header. The caller
+                    # durably tracks the UID for retry while later UIDs proceed.
+                    continue
         return result
 
     def flags(self, uids):
@@ -340,19 +366,21 @@ class ReadOnlyIMAP:
             if isinstance(meta, bytes):
                 uid = _uid(meta)
                 if uid in requested:
-                    result[uid] = _flags(meta)
+                    try:
+                        result[uid] = _flags(meta)
+                    except MailError:
+                        continue
         return result
 
     def attachment_hints(self, uids):
-        # Optional metadata only; no BODY fetch or Seen flag. Literal-bearing
-        # BODYSTRUCTURE responses remain unknown until the full MIME is read.
-        from .bodystructure import fetch_hint
+        # Optional metadata only; no BODY fetch or Seen flag.
+        from .bodystructure import fetch_entries, fetch_hint
         if not uids:
             return {}
         requested = set(uids)
         data = _check(self.conn.uid("FETCH", ",".join(map(str, sorted(requested))), "(UID BODYSTRUCTURE)"))
         result = {}
-        for part in data:
+        for part in fetch_entries(data):
             parsed = fetch_hint(part)
             if parsed and parsed[0] in requested:
                 result[parsed[0]] = parsed[1]

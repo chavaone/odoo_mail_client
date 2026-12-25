@@ -80,8 +80,13 @@ class ResPartner(models.Model):
         domain = [("active", "=", True)] if for_recipient else []
         if for_recipient:
             domain.append(("steg_mail_email_key", "!=", False))
+        email_key = partner_key(query)
+        exact = self.search(expression.AND([domain, [("steg_mail_email_key", "=", email_key)]]),
+                            order="name, id", limit=20) if email_key else self.browse()
         matches = self.search(expression.AND([domain, expression.OR([
             [("name", "ilike", query)], [("email", "ilike", query)]])]), order="name, id", limit=20)
+        profile_exact = self.browse()
+        profile_partial = self.browse()
         profile_matches = {}
         # Search only the explicitly selected identifier field from the profile.
         profiles = self.env["steg.mail.partner.profile"].sudo().search([
@@ -105,20 +110,25 @@ class ResPartner(models.Model):
             if field.type == "integer":
                 if not query.isascii() or not query.isdecimal() or len(query) > 10 or int(query) > 2147483647:
                     continue
-                criterion = (identifier, "=", int(query))
+                criteria = [(identifier, "=", int(query))]
             elif field.type == "char":
-                criterion = (identifier, "ilike", query)
+                criteria = [(identifier, "=", query), (identifier, "ilike", query)]
             else:
                 continue
             try:
-                records = Model.search([criterion], limit=20)
-                partner_ids = records.mapped(relation).ids if relation else records.ids
-                partners = self.search(expression.AND([domain, [("id", "in", partner_ids)]]), limit=20)
-                matches |= partners
+                for index, criterion in enumerate(criteria):
+                    records = Model.search([criterion], limit=20)
+                    partner_ids = records.mapped(relation).ids if relation else records.ids
+                    partners = self.search(expression.AND([domain, [("id", "in", partner_ids)]]), limit=20)
+                    if index == 0:
+                        profile_exact |= partners
+                    else:
+                        profile_partial |= partners
             except AccessError:
                 continue
-        matches = matches[:20]
+        matches = (exact | profile_exact | matches | profile_partial)[:20]
         # Batch read only the approved identifier, not the other profile fields.
+        match_ids = set(matches.ids)
         for profile, Model, identifier, relation in searchable:
             try:
                 records = Model.search([(relation or "id", "in", matches.ids)], limit=80)
@@ -127,7 +137,7 @@ class ResPartner(models.Model):
                     if isinstance(pid, (list, tuple)):
                         pid = pid[0]
                     value = data[identifier]
-                    if pid in matches.ids and value not in (False, None, "", 0):
+                    if pid in match_ids and value not in (False, None, "", 0):
                         profile_matches.setdefault(pid, []).append(
                             {"label": profile.name, "identifier": str(value)[:100]})
             except AccessError:

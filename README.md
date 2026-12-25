@@ -1,6 +1,6 @@
 # STEG Mail / Odoo Mail Client
 
-Aplicación de correo para Odoo 18 Community. **v0.6 de pruebas (18.0.0.6.0)**.
+Aplicación de correo para Odoo 18 Community. **v0.6.1 de mantenimiento (18.0.0.6.1)**.
 Consulte [ROADMAP.md](ROADMAP.md) para el plan, incluida la integración con chatter.
 Licencia AGPL-3.0.
 
@@ -15,6 +15,67 @@ Licencia AGPL-3.0.
 - Reconciliación de mensajes por huella SHA-256 del mensaje RFC completo al consultarlo. Las ubicaciones IMAP se conservan; las referencias antiguas siguen resolviendo al mensaje canónico. No fusiona por Message-ID ni entre cuentas.
 - Cuentas IMAP con TLS verificado (TLS implícito o STARTTLS), autorización explícita por cuenta, registro de sincronización, caché configurable.
 - El núcleo sin el addon de envío sigue siendo **de solo lectura respecto a IMAP**. El addon opcional v0.4 activa SMTP y operaciones IMAP explícitas por cuenta.
+
+## v0.6.1 — mantenimiento y optimización
+
+**Sin addons nuevos, ni cambio de flujo de trabajo.** Actualización de los siete
+manifiestos existentes. Se conserva el compositor separado del chatter, las
+cuentas y sus permisos, las configuraciones, los índices de correo y las colas.
+
+- **Sincronización**: los UID con cabecera malformada o incompleta quedan en una
+  cola persistente por carpeta (hasta 2.000); ya no bloquean la indexación de
+  mensajes posteriores. El reparto de los lotes prioriza nuevas llegadas sin
+  abandonar el histórico ni los reintentos. Se limita el tamaño de las ventanas
+  SEARCH cuando IMAP proporciona UIDNEXT; sin este dato se mantiene la consulta
+  original. Una respuesta SEARCH ausente o inválida no equivale a carpeta vacía.
+  La reconciliación completa diaria continúa. El contador de pendientes es una
+  estimación mínima de la ventana actual, no un total global; los reintentos se
+  muestran por separado. Sin purgas de correos ni cambios de UIDVALIDITY remotos.
+- **Rendimiento local**: nuevos índices SQL específicos de listados y colas,
+  agregaciones de conversaciones en dos consultas en lugar de una búsqueda por
+  conversación, participantes creados en lote, recuento almacenado de adjuntos y
+  resumen corto almacenado. No se cargan el cuerpo completo ni los adjuntos de los
+  borradores para mostrar una lista; al descargar se decodifica sólo la parte
+  seleccionada, comprobando la huella del mensaje completo.
+- **IMAP de escritura**: reutilizar SELECT en un mismo buzón/carpeta/generación
+  dentro del lote, sin saltarse la verificación de cada UID. No enviar STORE
+  cuando el estado ya es el solicitado; confirmar flags después de escribir.
+  Priorizar las carpetas destino tras MOVE. Sigue sin haber copia/borrado como
+  alternativa a MOVE ni reintentos automáticos de escrituras inciertas.
+- **Carpetas y cliente**: mostrar leído/destacado de la ubicación seleccionada,
+  invalidar respuestas antiguas cuando cambian permisos o navegación, corregir
+  recuperación de páginas vacías y restaurar agrupación al salir de selección.
+- **Destinatarios y redacción**: búsqueda por contacto/afiliación más precisa,
+  validación estricta de listas de direcciones (incluidas las malformadas que
+  podían ignorarse), separación de destinatarios con nombres entre comillas,
+  teclado y generación segura de tokens. Refrescar firma al cambiar de cuenta
+  si el texto no se ha editado; conservar el contenido editado y avisar si no se
+  cambia la firma. Los borradores existentes conservan datos y adjuntos.
+- **Colas, reglas y avisos**: evitar bloquear otros buzones si el primero está
+  ocupado; comprobar el sobre SMTP antes de enviar; recuperar estados de reglas
+  interrumpidas como inciertos; reducir consultas al registrar notificaciones.
+  Se mantiene el aislamiento de cada buzón y la protección de la base de pruebas.
+- **Adjuntos**: aceptar literales BODYSTRUCTURE acotados y nombres RFC2231
+  habituales; formatos ambiguos permanecen desconocidos y se confirman al leer
+  el MIME completo. El índice no almacena los binarios.
+
+### Actualizar desde v0.6
+
+1. Respaldar la base de datos y el filestore; probar en Odoo Test sin autorizar
+   el acceso a correo de producción.
+2. Actualizar el código y los addons ya instalados, como en el comando de v0.6
+   siguiente. La migración de envío rellena el campo de asunto de los borradores
+   y colas existentes sin alterar sus datos. Los índices y campos almacenados
+   requieren trabajo adicional durante la primera actualización; reservar una
+   ventana de mantenimiento si hay un índice grande.
+3. Reiniciar y recargar los assets. Revisar sincronización, búsqueda, lectura,
+   adjuntos, acciones masivas, firma y plantillas, programación, chatter en ambos
+   sentidos, reglas y notificaciones con un buzón de pruebas.
+4. Validación en desarrollo: 64 pruebas unitarias Python y 4 JavaScript
+   (`node --test tests/test_recipient_utils.mjs`), sintaxis y manifiestos. Se
+   prepararon casos ORM adicionales para Odoo 18. No se ha ejecutado Odoo, su
+   migración PostgreSQL, la interfaz OWL ni un servidor real; no hay mediciones
+   comparativas de rendimiento de producción.
 
 ## Novedades de v0.6: productividad del cliente
 
@@ -41,8 +102,8 @@ Licencia AGPL-3.0.
 
 - **Filters** abre búsqueda combinable por varias cuentas/carpetas autorizadas, remitente, Para/CC, asunto, texto en caché, intervalo de fechas (zona horaria del usuario y fecha final inclusiva), contacto/afiliado asociado, presencia/nombre/tipo MIME de adjuntos, tamaño, lectura, destacado, disponibilidad y enviado/no indexado como enviado. Las vistas agrupadas y paginación son compatibles. CCO no se indexa para búsquedas.
 - La búsqueda avanzada opera sobre el índice local, incluyendo copias históricas; la búsqueda IMAP TEXT por carpeta sigue disponible de forma separada. No equivale a una búsqueda de texto completo de todo el servidor. No se añaden etiquetas/estados de trabajo internos en esta versión.
-- El nuevo índice de adjuntos utiliza BODYSTRUCTURE en lotes de hasta 20 UIDs durante la rotación de flags. Es configurable por cuenta y no descarga archivos ni genera identificadores de partes descargables. Los resultados son estimaciones, confirmadas al leer el MIME completo. Respuestas no soportadas, literales IMAP o parámetros RFC2231 complejos permanecen desconocidos y se pueden completar al abrir el correo. Distinguir «sin adjuntos conocidos» y «desconocido». Se mantienen los metadatos aunque caduque la caché del cuerpo.
-- La sincronización normal consulta UIDs posteriores al cursor persistente y realiza backfill histórico separado, con prioridad para nuevas llegadas y lotes acotados, sin adelantar el cursor a través de un FETCH incompleto. La reconciliación completa de UIDs se realiza cada 24 horas por carpeta, al cambiar la fecha inicial o la generación y al actualizar por primera vez. Las flags y ausencias se comprueban de manera rotativa en lotes; los borrados externos pueden tardar hasta esa revisión. La búsqueda inicial, el backfill y la reconciliación pueden seguir devolviendo listas grandes de UIDs, no se promete rendimiento constante en buzones muy grandes.
+- El nuevo índice de adjuntos utiliza BODYSTRUCTURE en lotes de hasta 20 UIDs durante la rotación de flags. Es configurable por cuenta y no descarga archivos ni genera identificadores de partes descargables. Los resultados son estimaciones, confirmadas al leer el MIME completo. En v0.6 inicial, las respuestas no soportadas, literales IMAP o parámetros RFC2231 complejos permanecen desconocidos y se pueden completar al abrir el correo. Distinguir «sin adjuntos conocidos» y «desconocido». Se mantienen los metadatos aunque caduque la caché del cuerpo.
+- En v0.6 inicial, la sincronización normal consulta UIDs posteriores al cursor persistente y realiza backfill histórico separado, con prioridad para nuevas llegadas y lotes acotados, sin adelantar el cursor a través de un FETCH incompleto. La reconciliación completa de UIDs se realiza cada 24 horas por carpeta, al cambiar la fecha inicial o la generación y al actualizar por primera vez. Las flags y ausencias se comprueban de manera rotativa en lotes; los borrados externos pueden tardar hasta esa revisión. La búsqueda inicial, el backfill y la reconciliación pueden seguir devolviendo listas grandes de UIDs, no se promete rendimiento constante en buzones muy grandes.
 - Fallos completos de sincronización aplican espera incremental (hasta una hora, o el intervalo configurado si es mayor) y conservan los cursores. Las operaciones de escritura inciertas no se reintentan; se mantienen reglas y avisos para llegadas posteriores al baseline, sin generar eventos masivos sobre el histórico.
 
 ### Actualizar desde v0.5
