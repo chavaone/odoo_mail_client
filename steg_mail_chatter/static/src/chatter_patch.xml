@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+    <t t-name="steg_mail_chatter.ChatterButton" t-inherit="mail.Chatter" t-inherit-mode="extension">
+        <xpath expr="//button[hasclass('o-mail-Chatter-sendMessage')]" position="after">
+            <button t-if="stegChatter.visible" class="btn btn-secondary text-nowrap me-1 my-2"
+                    t-on-click="openStegChatterMail" title="Linked emails">
+                <i class="fa fa-envelope-o me-1" aria-hidden="true"/> Emails
+                <span t-if="stegChatter.count" class="ms-1" t-esc="stegChatter.count"/>
+            </button>
+        </xpath>
+    </t>
+</templates>

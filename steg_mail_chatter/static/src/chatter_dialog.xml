@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+    <t t-name="steg_mail_chatter.LinkedMailDialog">
+        <Dialog title="title" size="'lg'">
+            <div class="d-flex align-items-center gap-2 mb-3">
+                <strong><t t-esc="state.count"/> <span>Emails</span></strong>
+                <button t-if="state.canLink" class="btn btn-sm btn-outline-primary ms-auto" t-on-click="toggleAdding" t-att-disabled="state.busy">
+                    <i class="fa fa-plus"/> Link existing email
+                </button>
+            </div>
+            <div t-if="state.adding" class="border rounded p-3 mb-3">
+                <form t-on-submit.prevent="searchMessages" class="d-grid gap-2">
+                    <select class="form-select form-select-sm" t-model="state.scope" aria-label="Link scope">
+                        <option value="message">This message</option>
+                        <option t-if="state.allowConversation" value="conversation">Entire conversation and future indexed replies</option>
+                    </select>
+                    <div class="d-flex gap-2">
+                        <input class="form-control" t-model="state.query" maxlength="200" placeholder="Search indexed mail..." aria-label="Search indexed mail"/>
+                        <button type="submit" class="btn btn-secondary" t-att-disabled="state.busy or state.query.trim().length &lt; 2">
+                            <i class="fa fa-search"/>
+                        </button>
+                    </div>
+                </form>
+                <div t-if="state.searched and !state.results.length" class="text-muted small mt-2">No emails found in editable mailboxes.</div>
+                <div t-foreach="state.results" t-as="result" t-key="result.id" class="d-flex align-items-center gap-2 border-bottom py-2">
+                    <div class="flex-grow-1 text-break">
+                        <strong t-esc="result.subject"/>
+                        <div class="small text-muted"><t t-esc="result.from"/> · <t t-esc="result.account"/></div>
+                    </div>
+                    <button class="btn btn-sm btn-outline-primary" t-att-disabled="state.busy" t-on-click="() => this.addMessage(result.id)">Link</button>
+                </div>
+            </div>
+            <div t-if="state.error" class="alert alert-warning" role="alert" t-esc="state.error"/>
+            <div t-if="state.busy" class="text-center text-muted p-3"><i class="fa fa-spinner fa-spin"/> Loading...</div>
+            <div t-elif="!state.rows.length" class="text-muted text-center p-4">No accessible linked emails.</div>
+            <t t-else="">
+                <div t-foreach="state.rows" t-as="row" t-key="row.id" class="border-bottom py-3">
+                    <div class="d-flex flex-wrap align-items-center gap-2">
+                        <button class="btn btn-link p-0 text-start fw-semibold text-break" t-on-click="() => this.openMessage(row.id)" t-esc="row.subject"/>
+                        <span class="badge text-bg-light" t-esc="row.account"/>
+                        <span t-if="row.automatic" class="badge text-bg-secondary">Contact history</span>
+                        <span class="ms-auto text-muted small" t-esc="row.date or ''"/>
+                    </div>
+                    <div class="small text-muted mt-1 text-break"><t t-esc="row.from"/> <t t-if="row.to">→ <t t-esc="row.to"/></t></div>
+                    <div class="small text-break mt-1" t-if="row.snippet" t-esc="row.snippet"/>
+                    <div t-if="row.links.length" class="d-flex flex-wrap gap-2 mt-2">
+                        <t t-foreach="row.links" t-as="link" t-key="link.id">
+                            <div class="d-inline-flex align-items-center gap-1">
+                                <span t-if="link.scope === 'conversation'" class="badge text-bg-secondary">Conversation</span>
+                                <span t-else="" class="badge text-bg-secondary">Message</span>
+                                <button t-if="link.can_unlink" class="btn btn-sm btn-link p-0" t-on-click="() => this.confirmUnlink(link)">Unlink</button>
+                            </div>
+                        </t>
+                    </div>
+                </div>
+                <div class="d-flex justify-content-end align-items-center gap-2 mt-3">
+                    <button class="btn btn-sm btn-outline-secondary" t-att-disabled="!state.offset or state.busy" t-on-click="() => this.page(-1)">Previous</button>
+                    <button class="btn btn-sm btn-outline-secondary" t-att-disabled="!state.more or state.busy" t-on-click="() => this.page(1)">Next</button>
+                </div>
+            </t>
+            <t t-set-slot="footer">
+                <button class="btn btn-secondary" t-on-click="props.close">Close</button>
+            </t>
+        </Dialog>
+    </t>
+</templates>

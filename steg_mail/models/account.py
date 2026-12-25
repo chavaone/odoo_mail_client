@@ -221,7 +221,7 @@ class MailAccess(models.Model):
 
     account_id = fields.Many2one("steg.mail.account", required=True, ondelete="cascade", index=True)
     user_id = fields.Many2one("res.users", required=True, ondelete="cascade", domain=[("share", "=", False)])
-    role = fields.Selection([("reader", "Reader"), ("editor", "Editor (future)"), ("manager", "Manager (future)")],
+    role = fields.Selection([("reader", "Reader"), ("editor", "Editor"), ("manager", "Manager")],
                             default="reader", required=True)
 
     @api.constrains("user_id")

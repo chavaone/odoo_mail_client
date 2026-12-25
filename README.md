@@ -1,10 +1,10 @@
 # STEG Mail / Odoo Mail Client
 
-Aplicación de correo para Odoo 18 Community. **v0.2 de pruebas (18.0.0.2.0)**.
+Aplicación de correo para Odoo 18 Community. **v0.3 de pruebas (18.0.0.3.0)**.
 Consulte [ROADMAP.md](ROADMAP.md) para el plan, incluida la integración con chatter.
 Licencia AGPL-3.0.
 
-## Qué hace la v0.2
+## Qué hace el núcleo (v0.1–v0.3)
 
 - Cliente OWL de tres paneles integrado en el backend de Odoo, con navegación adaptativa a pantallas estrechas.
 - Bandeja de entrada unificada, lista de cuentas y carpetas/subcarpetas, enviados, no leídos y destacados, indexación y paginación.
@@ -15,6 +15,40 @@ Licencia AGPL-3.0.
 - Reconciliación de mensajes por huella SHA-256 del mensaje RFC completo al consultarlo. Las ubicaciones IMAP se conservan; las referencias antiguas siguen resolviendo al mensaje canónico. No fusiona por Message-ID ni entre cuentas.
 - Cuentas IMAP con TLS verificado (TLS implícito o STARTTLS), autorización explícita por cuenta, registro de sincronización, caché configurable.
 - Sigue siendo **estrictamente de solo lectura respecto a IMAP**: EXAMINE, UID SEARCH, UID FETCH BODY.PEEK. Sin SMTP ni acciones de escritura.
+
+## Novedades de v0.3
+
+Dos módulos opcionales sobre el núcleo `steg_mail`:
+
+### STEG Mail - Contacts and Affiliation (`steg_mail_partner`)
+
+- Identifica contactos por la dirección completa de remitente, destinatarios y CC. No elimina puntos ni etiquetas +, ni confunde direcciones diferentes. Excluye la propia dirección del buzón de las asociaciones automáticas. Si una dirección corresponde a varios contactos, incluso archivados, los presenta como posibles coincidencias y no crea una asociación automática.
+- Panel de contactos en el lector: acceso a la ficha, historial de correos y vinculación explícita a otros contactos con permiso de edición del buzón.
+- Botón Emails en la ficha de contacto: historial de los mensajes indexados, incluidos los que ya no están disponibles en IMAP, siempre filtrado por los buzones activos autorizados. No depende del usuario que creó el vínculo.
+- Perfiles de afiliación configurables: desde Mail > Configuration > Affiliation profiles, seleccionar el modelo `res.partner` si la información de afiliación está en el contacto, o el modelo de afiliación si tiene una relación Many2one almacenada a `res.partner`. Elegir hasta 15 campos escalares almacenados o Many2one de interés. Los perfiles se muestran únicamente si el usuario tiene permiso de lectura del registro y de cada campo seleccionado. Evitar seleccionar campos sensibles que no sean necesarios. No requiere instalar ni depende de una versión concreta de `steg_afiliacion`; hay que configurar los campos reales en vuestra base.
+- La instalación indexa las direcciones de las cabeceras existentes sin conectarse a IMAP. Una coincidencia de dirección no acredita la identidad del remitente.
+
+### STEG Mail - Chatter (`steg_mail_chatter`)
+
+- Botón Emails en el chatter de los documentos permitidos: consultar y abrir en el cliente los correos vinculados, buscar un correo indexado y vincularlo, o retirar una referencia sin borrar el correo.
+- Desde un correo, buscar y enlazar un documento Odoo; abrirlo desde el panel de documentos vinculados. Permite vincular un mensaje concreto o toda su conversación (incluye las respuestas futuras que la sincronización indexe en esa conversación).
+- Mail > Configuration > Chatter documents permite autorizar modelos persistentes con chatter. Se habilita Contactos y se proponen facturas, gastos y eventos si están instalados y tienen chatter. Revisar la lista; se puede archivar un modelo o deshabilitar vínculos de conversación.
+- Si también se instala Contacts and Affiliation, el historial automático de contactos en el chatter se puede activar en la política de Contactos **y** en cada cuenta. Desactivado de inicio. No modifica el correo remoto.
+- Los permisos se verifican en servidor: lectura del documento y pertenencia activa al buzón para consultar; rol editor/manager y permiso de escritura del documento para enlazar o retirar referencias. Los administradores no adquieren acceso automático al correo. No se crean `mail.message` ni adjuntos del chatter, ni se suscribe o notifica a seguidores. Los enlaces son referencias privadas al índice del correo. No se publican correos en la cronología nativa.
+
+## Actualización desde v0.2
+
+1. Hacer copia de seguridad y actualizar el repositorio en `addons_path`. Reiniciar Odoo.
+2. Actualizar primero el módulo **STEG Mail** (`steg_mail`) desde Apps.
+3. Actualizar lista de aplicaciones, retirar el filtro Apps si es necesario e instalar **STEG Mail - Contacts and Affiliation** y **STEG Mail - Chatter**. Son independientes: instalar ambos para obtener todas las funciones. Recargar el navegador.
+4. Revisar los roles Reader/Editor/Manager de cada cuenta. Reader consulta; Editor y Manager pueden modificar asociaciones locales, no modificar los mensajes de IMAP.
+5. Configurar los perfiles de afiliación y documentos de chatter. Probar con dos usuarios con acceso a buzones distintos y una cuenta de prueba. Activar el historial automático del chatter solo en los buzones donde sea adecuado.
+
+Alternativa mediante CLI, adaptando rutas al despliegue (sin habilitar secretos en la base de pruebas):
+```bash
+odoo -d odoo_test_mail --addons-path=/path/odoo/addons,/path/this/repository -u steg_mail --stop-after-init
+odoo -d odoo_test_mail --addons-path=/path/odoo/addons,/path/this/repository -i steg_mail_partner,steg_mail_chatter --stop-after-init
+```
 
 ## Actualización desde v0.1
 
@@ -45,9 +79,9 @@ La variable `STEG_MAIL_ALLOWED_DB` es un permiso externo a la base: sin coincide
 Las cuentas archivadas no sincronizan. Las cabeceras históricas se conservan aunque el mensaje desaparezca; no hay borrado automático de esas cabeceras. Las vistas previas caducan según el parámetro de la cuenta; los logs caducan a los 90 días. Los superusuarios técnicos siguen siendo privilegiados.
 La autorización del cliente se restringe a la pertenencia explícita, incluso para el administrador de cuentas.
 
-## Límites deliberados de v0.2
+## Límites deliberados de v0.3
 
-- No incorpora todavía afiliación, chatter, SMTP, borradores, notas ni modificaciones IMAP. Estos son los siguientes hitos.
+- No incorpora todavía SMTP, respuestas, reenvíos, borradores, notas ni modificaciones IMAP. Estos son los siguientes hitos. El chatter permite consultar referencias, pero no enviar correos desde él.
 - El inventario UID de cada carpeta se consulta completo y las cabeceras/flags se actualizan por lotes. No es tiempo real. La bandeja unificada solo incluye carpetas identificadas como INBOX; Enviados solo las anunciadas por el servidor con el atributo especial Sent. Las demás siguen navegables individualmente.
 - Leer en Odoo no cambia la bandera IMAP ni marca el mensaje como leído. Los estados de lectura reflejan la última sincronización realizada.
 - La búsqueda remota se limita a una carpeta concreta y a 100 resultados. Algunos proveedores no admiten CHARSET UTF-8 en SEARCH.
@@ -59,13 +93,15 @@ La autorización del cliente se restringe a la pertenencia explícita, incluso p
 
 ## Validación
 
-Pruebas del transporte y MIME (solo biblioteca estándar Python):
+Pruebas del transporte, MIME e identificación de direcciones (solo biblioteca estándar Python):
 ```bash
 python3 -m unittest discover -s tests -v
 ```
 
 Pruebas ORM/ACL preparadas para Odoo (requieren instalación real y base de datos de pruebas):
 ```bash
-odoo -d odoo_test_mail --addons-path=/path/odoo/addons,/path/this/repository -i steg_mail --test-enable --test-tags /steg_mail --stop-after-init
+odoo -d odoo_test_mail --addons-path=/path/odoo/addons,/path/this/repository -i steg_mail,steg_mail_partner,steg_mail_chatter --test-enable --test-tags /steg_mail,/steg_mail_partner,/steg_mail_chatter --stop-after-init
 ```
 Adaptar el comando y las rutas a la instalación. Ejecutar sin los secretos habilitados. Comprobar especialmente el arranque de assets OWL, actualización desde v0.1, acceso por buzón, adjuntos, agrupación, búsqueda remota y sincronización con un buzón dedicado antes de producción.
+
+En v0.3 se añaden casos ORM de historial por contacto, direcciones duplicadas, referencias de chatter, respuestas indexadas futuras y revocación del acceso. Estas pruebas requieren Odoo 18; no se han ejecutado en el entorno de desarrollo. Comprobar manualmente los assets, perfiles reales de afiliación y el diálogo del chatter antes de producción.

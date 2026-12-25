@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+    <t t-name="steg_mail_chatter.DocumentPanel" t-inherit="steg_mail.MailClient" t-inherit-mode="extension">
+        <xpath expr="//div[hasclass('steg-mail-folder-chips')]" position="after">
+            <section t-if="state.detail.document_context" class="border rounded p-3 mb-3">
+                <div class="d-flex flex-wrap gap-2 align-items-center mb-2">
+                    <i class="fa fa-link text-muted"/>
+                    <strong>Linked Odoo documents</strong>
+                    <button t-if="state.detail.document_context.can_link" class="btn btn-sm btn-outline-primary ms-auto"
+                            t-on-click="startDocumentLink" t-att-disabled="documentPanel.busy">
+                        <i class="fa fa-plus"/> Link document
+                    </button>
+                </div>
+                <div t-if="!state.detail.document_context.links.length" class="small text-muted">No accessible linked documents.</div>
+                <div t-foreach="state.detail.document_context.links" t-as="link" t-key="link.id" class="d-flex flex-wrap gap-2 align-items-center border-bottom pb-2 mb-2">
+                    <div class="flex-grow-1">
+                        <button class="btn btn-link p-0 text-start" t-on-click="() => this.openMailDocument(link)" t-esc="link.name"/>
+                        <div class="small text-muted" t-esc="link.model_label"/>
+                    </div>
+                    <span t-if="link.scope === 'conversation'" class="badge text-bg-secondary">Conversation</span>
+                    <span t-else="" class="badge text-bg-secondary">Message</span>
+                    <button t-if="link.can_unlink" class="btn btn-sm btn-outline-secondary" t-on-click="() => this.confirmUnlinkMailDocument(link)">Unlink</button>
+                </div>
+                <div t-if="documentPanel.open" class="mt-2">
+                    <div t-if="!documentPanel.models.length and !documentPanel.busy" class="small text-muted">No document types available for linking.</div>
+                    <form t-if="documentPanel.models.length" t-on-submit.prevent="searchMailDocuments" class="d-grid gap-2">
+                        <select class="form-select form-select-sm" t-on-change="changeDocumentModel" aria-label="Document type">
+                            <option t-foreach="documentPanel.models" t-as="model" t-key="model.model" t-att-value="model.model"
+                                    t-att-selected="documentPanel.model === model.model" t-esc="model.name"/>
+                        </select>
+                        <select class="form-select form-select-sm" t-model="documentPanel.scope" aria-label="Link scope">
+                            <option value="message">This message</option>
+                            <option t-if="documentAllowsConversation" value="conversation">Entire conversation and future indexed replies</option>
+                        </select>
+                        <div class="d-flex gap-2">
+                            <input class="form-control form-control-sm" maxlength="200" t-model="documentPanel.query" placeholder="Find document..." aria-label="Find document"/>
+                            <button type="submit" class="btn btn-sm btn-outline-secondary" t-att-disabled="documentPanel.busy or !documentPanel.query.trim()">
+                                <i class="fa fa-search"/>
+                            </button>
+                        </div>
+                    </form>
+                    <div t-if="documentPanel.searched and !documentPanel.results.length" class="small text-muted mt-2">No editable documents found.</div>
+                    <div t-foreach="documentPanel.results" t-as="result" t-key="result.id" class="d-flex align-items-center gap-2 small mt-2">
+                        <span class="flex-grow-1" t-esc="result.name"/>
+                        <button class="btn btn-sm btn-outline-primary" t-att-disabled="documentPanel.busy" t-on-click="() => this.linkMailDocument(result.id)">Link</button>
+                    </div>
+                </div>
+                <div t-if="documentPanel.error" class="alert alert-warning small mt-2 mb-0" t-esc="documentPanel.error"/>
+            </section>
+        </xpath>
+    </t>
+</templates>

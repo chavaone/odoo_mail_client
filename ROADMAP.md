@@ -14,7 +14,7 @@
 - Identidad de conversación aislada por cuenta; no deduplicar exclusivamente por asunto/Message-ID.
 - Elegir política compartida/personal de lectura y borradores antes de desarrollar escritura.
 
-## V0.3: afiliación y chatter (consulta bidireccional)
+## V0.3 (18.0.0.3.0): afiliación y chatter (implementado para pruebas)
 - steg_mail_partner: identificación de contactos y afiliación, historial filtrado por permisos, acceso desde ficha.
 - steg_mail_chatter: vínculo manual a registros mail.thread autorizados; abrir correo desde documento y viceversa.
 - Presentar referencias en chatter con componente que filtre por permisos del buzón y del documento; no copiar cuerpo/adjuntos a mail.message general.
@@ -40,4 +40,4 @@
 - Revisión de permisos de documentos, adjuntos, búzones y chatter, y del entorno de pruebas.
 - Documentación de despliegue, copia de seguridad, retención y desconexión.
 
-La v0.2 incorpora el cliente OWL y los adjuntos de solo lectura. La integración con afiliación y chatter se mantiene en v0.3, antes de enviar o modificar mensajes. Queda pendiente instalar y validar las versiones dentro de Odoo 18 y con un proveedor IMAP real.
+La v0.3 incorpora dos addons opcionales para contactos/afiliación y chatter, con perfiles configurables y referencias privadas. La escritura IMAP/SMTP se mantiene en v0.4. Queda pendiente instalar y validar las versiones dentro de Odoo 18 y con un proveedor IMAP real.

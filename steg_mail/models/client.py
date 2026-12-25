@@ -26,6 +26,48 @@ class MailClient(models.Model):
         return self.env["steg.mail.account"].search([("id", "in", memberships.mapped("account_id").ids), ("active", "=", True)])
 
     @api.model
+    def _client_editable_accounts(self):
+        accounts = self._client_accounts()
+        memberships = self.env["steg.mail.account.access"].sudo().search([
+            ("user_id", "=", self.env.uid), ("account_id", "in", accounts.ids),
+            ("role", "in", ["editor", "manager"])])
+        return accounts.filtered(lambda account: account.id in memberships.mapped("account_id").ids)
+
+    @api.model
+    def _client_record(self, message_id, editing=False):
+        if type(message_id) is not int or message_id <= 0:
+            raise UserError(_("Invalid message."))
+        accounts = self._client_editable_accounts() if editing else self._client_accounts()
+        message = self.search([("id", "=", message_id), ("account_id", "in", accounts.ids)], limit=1)
+        if not message:
+            raise AccessError(_("This message is not available for this operation."))
+        message = message._canonical()
+        message.check_access("read")
+        return message
+
+    def _client_alias_ids(self):
+        self.ensure_one()
+        canonical = self._canonical()
+        return [canonical.id] + self.search([
+            ("account_id", "=", canonical.account_id.id),
+            ("merged_into_id", "=", canonical.id)]).ids
+
+    @api.model
+    def _client_open_action(self, message_id):
+        message = self._client_record(message_id)
+        return {"type": "ir.actions.client", "tag": "steg_mail.mail_client",
+                "name": _("Mail"), "target": "current",
+                "params": {"message_id": message.id}}
+
+    @api.model
+    def mailbox_open(self, message_id):
+        return self._client_open_action(message_id)
+
+    def action_open_mail_client(self):
+        self.ensure_one()
+        return self._client_open_action(self.id)
+
+    @api.model
     def _client_folder(self, folder_id, accounts):
         if type(folder_id) is not int or folder_id <= 0:
             raise UserError(_("Select a mailbox folder."))

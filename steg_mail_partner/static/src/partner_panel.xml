@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+    <t t-name="steg_mail_partner.ContactPanel" t-inherit="steg_mail.MailClient" t-inherit-mode="extension">
+        <xpath expr="//div[hasclass('steg-mail-folder-chips')]" position="after">
+            <section t-if="state.detail.partner_context" class="border rounded p-3 mb-3">
+                <div class="d-flex align-items-center gap-2 mb-2">
+                    <i class="fa fa-address-card-o text-muted"/>
+                    <strong>Contacts and affiliation</strong>
+                </div>
+                <div t-if="!state.detail.partner_context.contacts.length" class="text-muted small">No readable contact match.</div>
+                <div t-foreach="state.detail.partner_context.contacts" t-as="contact" t-key="contact.id" class="border-bottom pb-2 mb-2">
+                    <div class="d-flex flex-wrap gap-2 align-items-center">
+                        <button class="btn btn-link p-0 fw-semibold text-start" t-on-click="() => this.openMailPartner(contact.id)" t-esc="contact.name"/>
+                        <span t-if="contact.manual" class="badge text-bg-secondary">Linked</span>
+                        <span t-elif="contact.matched" class="badge text-bg-success">Email match</span>
+                        <span t-else="" class="badge text-bg-warning">Possible match</span>
+                        <button class="btn btn-sm btn-outline-secondary ms-auto" t-on-click="() => this.openPartnerMailHistory(contact.id)" title="Email history">
+                            <i class="fa fa-envelope-o"/> History
+                        </button>
+                        <button t-if="state.detail.partner_context.can_link and !contact.manual" class="btn btn-sm btn-outline-primary"
+                                t-att-disabled="partnerPanel.busy" t-on-click="() => this.changeMailPartner(contact.id)">Link</button>
+                        <button t-if="state.detail.partner_context.can_link and contact.manual" class="btn btn-sm btn-outline-secondary"
+                                t-att-disabled="partnerPanel.busy" t-on-click="() => this.changeMailPartner(contact.id, true)">Unlink</button>
+                    </div>
+                    <div class="small text-muted" t-esc="contact.email"/>
+                    <div t-foreach="contact.profiles" t-as="profile" t-key="profile_index" class="mt-2">
+                        <button class="btn btn-link p-0 text-start small" t-on-click="() => this.openMailPartner(profile.id, profile.model)">
+                            <t t-esc="profile.label"/> <i class="fa fa-external-link"/>
+                        </button>
+                        <div t-foreach="profile.fields" t-as="value" t-key="value_index" class="d-flex flex-wrap gap-2 small">
+                            <span class="text-muted" t-esc="value.label"/><span t-esc="value.value"/>
+                        </div>
+                    </div>
+                </div>
+                <div t-if="state.detail.partner_context.limited" class="small text-muted">First 30 contacts shown.</div>
+                <form t-if="state.detail.partner_context.can_link" class="d-flex gap-2 mt-2" t-on-submit.prevent="searchMailPartners">
+                    <input class="form-control form-control-sm" placeholder="Find another contact..."
+                           t-model="partnerPanel.query" maxlength="200" aria-label="Find contact"/>
+                    <button class="btn btn-sm btn-outline-secondary" type="submit" t-att-disabled="partnerPanel.busy or partnerPanel.query.trim().length &lt; 2">
+                        <i class="fa fa-search"/>
+                    </button>
+                </form>
+                <div t-if="partnerPanel.error" class="alert alert-warning small mt-2 mb-0" t-esc="partnerPanel.error"/>
+                <div t-if="partnerPanel.searched and !partnerPanel.results.length" class="small text-muted mt-2">No contacts found.</div>
+                <div t-foreach="partnerPanel.results" t-as="result" t-key="result.id" class="d-flex gap-2 align-items-center small mt-2">
+                    <div class="flex-grow-1"><strong t-esc="result.name"/><div class="text-muted" t-esc="result.email"/></div>
+                    <button class="btn btn-sm btn-outline-primary" t-att-disabled="partnerPanel.busy" t-on-click="() => this.changeMailPartner(result.id)">Link</button>
+                </div>
+            </section>
+        </xpath>
+    </t>
+</templates>

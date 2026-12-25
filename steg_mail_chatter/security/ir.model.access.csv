@@ -1,0 +1,2 @@
+id,name,model_id:id,group_id:id,perm_read,perm_write,perm_create,perm_unlink
+access_document_policy_admin,steg.mail.document.policy admin,model_steg_mail_document_policy,steg_mail.group_steg_mail_admin,1,1,1,1

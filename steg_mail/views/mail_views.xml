@@ -108,7 +108,7 @@
         <field name="model">steg.mail.message</field>
         <field name="arch" type="xml">
             <form string="Mail message" create="0" edit="0" delete="0">
-                <header><button name="action_load_preview" string="Load text preview" type="object" class="oe_highlight"
+                <header><button name="action_open_mail_client" type="object" string="Open in mailbox" class="oe_highlight"/><button name="action_load_preview" string="Load text preview" type="object" class="oe_highlight"
                     invisible="not remote_available"/></header>
                 <sheet>
                     <div class="oe_title"><h1><field name="subject" readonly="1"/></h1></div>

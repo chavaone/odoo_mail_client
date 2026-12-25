@@ -1,0 +1,3 @@
+id,name,model_id:id,group_id:id,perm_read,perm_write,perm_create,perm_unlink
+access_participant_user,steg.mail.participant user,model_steg_mail_participant,steg_mail.group_steg_mail_user,1,0,0,0
+access_profile_admin,steg.mail.partner.profile admin,model_steg_mail_partner_profile,steg_mail.group_steg_mail_admin,1,1,1,1

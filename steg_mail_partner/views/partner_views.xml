@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<odoo>
+    <record id="view_partner_mail_history" model="ir.ui.view">
+        <field name="name">res.partner.form.steg.mail.history</field>
+        <field name="model">res.partner</field>
+        <field name="inherit_id" ref="base.view_partner_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//div[@name='button_box']" position="inside">
+                <button name="action_steg_mail_history" type="object" class="oe_stat_button" icon="fa-envelope-o"
+                        groups="steg_mail.group_steg_mail_user">
+                    <field name="steg_mail_message_count" widget="statinfo" string="Emails"/>
+                </button>
+            </xpath>
+        </field>
+    </record>
+</odoo>

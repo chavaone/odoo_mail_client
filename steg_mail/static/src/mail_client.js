@@ -24,7 +24,13 @@ export class StegMailClient extends Component {
         });
         this.listVersion = 0;
         this.detailVersion = 0;
-        onWillStart(() => this.refresh());
+        onWillStart(async () => {
+            await this.refresh();
+            const initialId = this.props.action?.params?.message_id;
+            if (Number.isInteger(initialId) && initialId > 0) {
+                await this.openMessage(initialId);
+            }
+        });
         onWillUnmount(() => {
             this.listVersion++;
             this.detailVersion++;
