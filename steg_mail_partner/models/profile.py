@@ -12,15 +12,15 @@ class PartnerProfile(models.Model):
     name = fields.Char(required=True)
     sequence = fields.Integer(default=10)
     active = fields.Boolean(default=True)
-    model_id = fields.Many2one("ir.model", required=True, ondelete="restrict",
+    model_id = fields.Many2one("ir.model", required=True, ondelete="cascade",
                                help="Contact or a persistent model related to res.partner.")
     model_name = fields.Char(related="model_id.model", readonly=True)
-    partner_field_id = fields.Many2one("ir.model.fields", ondelete="restrict",
+    partner_field_id = fields.Many2one("ir.model.fields", ondelete="set null",
                                       help="Stored Many2one to res.partner; leave blank for res.partner.")
     field_ids = fields.Many2many("ir.model.fields", string="Approved display fields",
                                  help="Only fields readable by the current user are displayed.")
 
-    recipient_identifier_id = fields.Many2one("ir.model.fields", ondelete="restrict",
+    recipient_identifier_id = fields.Many2one("ir.model.fields", ondelete="set null",
         help="Optional approved affiliation number/identifier: searchable in autocomplete; displayed only with record and field read access.")
 
     @api.constrains("recipient_identifier_id", "field_ids", "model_id")

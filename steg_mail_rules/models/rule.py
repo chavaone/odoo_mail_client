@@ -157,7 +157,7 @@ class Condition(models.Model):
                                  ("ends", "Ends with")], required=True, default="equals")
     value = fields.Char(required=True, help="For recognized contact use yes or no; affiliation compares the approved field display value.")
     profile_id = fields.Many2one("steg.mail.partner.profile", ondelete="restrict")
-    profile_field_id = fields.Many2one("ir.model.fields", ondelete="restrict")
+    profile_field_id = fields.Many2one("ir.model.fields", ondelete="set null")
     profile_field_ids = fields.Many2many(related="profile_id.field_ids", readonly=True)
 
     @api.model_create_multi
@@ -206,6 +206,9 @@ class Condition(models.Model):
         if self.field == "contact":
             return bool(self._unique_sender(message)) == (self.value.strip().lower() == "yes")
         if self.field == "affiliate":
+            # Metadata may disappear when a field is removed from Odoo.
+            if not self.profile_id or not self.profile_field_id:
+                return False
             partner = self._unique_sender(message)
             if not partner:
                 return False

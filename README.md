@@ -1,6 +1,6 @@
 # STEG Mail / Odoo Mail Client
 
-Aplicación de correo para Odoo 18 Community. **v0.7 de pruebas (18.0.0.7.0)**.
+Aplicación de correo para Odoo 18 Community. **v0.7.1 de pruebas (18.0.0.7.1)**.
 Consulte [ROADMAP.md](ROADMAP.md) para el plan, incluida la integración con chatter.
 Licencia AGPL-3.0.
 
@@ -15,6 +15,21 @@ Licencia AGPL-3.0.
 - Reconciliación de mensajes por huella SHA-256 del mensaje RFC completo al consultarlo. Las ubicaciones IMAP se conservan; las referencias antiguas siguen resolviendo al mensaje canónico. No fusiona por Message-ID ni entre cuentas.
 - Cuentas IMAP con TLS verificado (TLS implícito o STARTTLS), autorización explícita por cuenta, registro de sincronización, caché configurable.
 - El núcleo sin el addon de envío sigue siendo **de solo lectura respecto a IMAP**. El addon opcional v0.4 activa SMTP y operaciones IMAP explícitas por cuenta.
+
+## v0.7.1 — corrección de instalación en Odoo 18
+
+- Odoo 18 no admite relaciones Many2one con `ondelete="restrict"` a los
+  modelos de metadatos `ir.model` e `ir.model.fields`. Se corrigen las cinco
+  declaraciones de Chatter, Contactos y Reglas, incluidas las obligatorias.
+- Las referencias obligatorias al modelo usan `cascade`; las referencias
+  opcionales a campos usan `set null`. Una condición de afiliación que pierde
+  su campo no coincide con ningún correo. No se modifican las protecciones de
+  borrado de las relaciones a registros propios de STEG Mail.
+- No se cambia el contenido de correos ni se añade ninguna funcionalidad.
+  Actualizar el código, reiniciar Odoo y actualizar los addons instalados antes
+  de volver a instalar los que fallaron. Se añade una prueba estática de
+  compatibilidad con las restricciones de Many2one de Odoo 18; la instalación
+  real en una base Odoo 18 aún debe verificarse.
 
 ## v0.7 — colaboración y productividad
 

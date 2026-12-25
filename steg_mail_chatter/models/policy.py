@@ -11,7 +11,7 @@ class MailDocumentPolicy(models.Model):
     _rec_name = "model_id"
     _sql_constraints = [("model_unique", "unique(model_id)", "This model is already configured.")]
 
-    model_id = fields.Many2one("ir.model", required=True, ondelete="restrict")
+    model_id = fields.Many2one("ir.model", required=True, ondelete="cascade")
     model_name = fields.Char(related="model_id.model", readonly=True)
     active = fields.Boolean(default=True)
     allow_conversation = fields.Boolean(default=True, string="Allow conversation links",

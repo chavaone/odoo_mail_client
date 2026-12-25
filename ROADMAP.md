@@ -70,3 +70,9 @@
 - Documentación de despliegue, copia de seguridad, retención y desconexión.
 
 La v0.6 amplía la productividad y sincronización sin alterar el principio de un compositor independiente y un historial compartido con el chatter. Queda pendiente instalar y validar las versiones dentro de Odoo 18 y con un proveedor IMAP real.
+
+
+## V0.7.1 (18.0.0.7.1): corrección de instalación
+- Corregir Many2one a metadatos de Odoo en Chatter, Contactos y Reglas.
+- Las condiciones de afiliación con referencias ausentes no coinciden con ningún correo.
+- Prueba de regresión estática en todos los addons; instalación Odoo real pendiente.
