@@ -49,7 +49,7 @@
                                 <small t-esc="account.email"/>
                             </button>
                             <button t-if="account.can_manage_labels" class="steg-mail-icon-button" title="Manage labels" t-on-click="()=>this.openLabels(account)"><i class="fa fa-tags"/></button>
-                            <span t-att-class="'steg-mail-status-dot ' + account.status" t-att-title="account.status" aria-hidden="true"/>
+                            <span class="steg-mail-status-dot" t-att-class="account.status" t-att-title="account.status" aria-hidden="true"/>
                         </div>
                         <div t-if="!state.collapsed[account.id]" class="steg-mail-folder-list">
                             <t t-foreach="account.folders" t-as="folder" t-key="folder.id">

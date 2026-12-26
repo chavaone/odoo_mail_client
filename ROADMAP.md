@@ -93,3 +93,8 @@ La v0.6 amplía la productividad y sincronización sin alterar el principio de u
 - Eliminar scripts de migración, renderizador de previsualización y analizadores duplicados, campos sin uso y adaptadores obsoletos.
 - Mantener protecciones de acceso, base autorizada, deduplicación, historial y comportamiento IMAP seguro. Pruebas actualizadas con clave generada y cuentas ficticias.
 - No se garantiza actualización de bases creadas con versiones de desarrollo anteriores. Instalar en una base limpia.
+
+
+## V0.7.4 (18.0.0.7.4): corrección de carga del buzón OWL
+- Definir la clase del indicador de estado como clase estática, manteniendo su estado dinámico; la herencia de gestión de carpetas vuelve a localizar el elemento antes del renderizado.
+- Pruebas sobre los XPath de las extensiones locales y su aplicación combinada, no solo sobre sintaxis XML.

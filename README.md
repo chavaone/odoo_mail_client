@@ -1,6 +1,6 @@
 # STEG Mail / Odoo Mail Client
 
-Cliente de correo para **Odoo 18 Community — v0.7.3 (18.0.0.7.3)**. Licencia AGPL-3.0.
+Cliente de correo para **Odoo 18 Community — v0.7.4 (18.0.0.7.4)**. Licencia AGPL-3.0.
 
 Proyecto en fase de pruebas, destinado a instalaciones desde cero. No contiene
 migraciones de versiones de desarrollo anteriores. Consulte [ROADMAP.md](ROADMAP.md)
@@ -250,12 +250,17 @@ de habilitar. Las referencias privadas no publican mensajes por sí solas.
 ## Validación
 
 Pruebas de servicios independientes, sin Odoo ni conexión real
-(requieren Python y `cryptography`):
+(requieren Python, `cryptography` y `lxml`):
 
 ```bash
 python3 -m unittest discover -s tests -v
 node --test tests/test_recipient_utils.mjs
 ```
+
+La prueba de herencia OWL verifica los selectores XPath contra las plantillas
+fuente y aplica las extensiones locales en orden de dependencias. Las clases
+dinámicas no se consideran clases estáticas durante la herencia. Esto no
+sustituye a la prueba de renderizado de OWL en Odoo.
 
 Pruebas ORM/ACL, formulario y permisos preparadas para Odoo 18 (adaptar
 rutas y ejecutar en base exclusiva de pruebas, sin secretos reales):
