@@ -1,4 +1,4 @@
-"""Pure transport and MIME tests for v0.6 (no network or Odoo instance)."""
+"""Pure transport and MIME metadata tests (no network or Odoo instance)."""
 import importlib
 import sys
 import types
@@ -9,17 +9,17 @@ from unittest.mock import MagicMock
 from test_imap_write import writing, transport
 from test_outgoing import outgoing
 
-package = types.ModuleType("steg_v06_services")
+package = types.ModuleType("steg_test_core_services")
 package.__path__ = [str(Path(__file__).resolve().parents[1] / "steg_mail" / "services")]
 sys.modules[package.__name__] = package
-ro = importlib.import_module("steg_v06_services.imap_readonly")
-bs = importlib.import_module("steg_v06_services.bodystructure")
+ro = importlib.import_module("steg_test_core_services.imap_readonly")
+bs = importlib.import_module("steg_test_core_services.bodystructure")
 
 TEXT = b'("TEXT" "PLAIN" ("CHARSET" "UTF-8") NIL NIL "7BIT" 30 3 NIL NIL NIL NIL)'
 PDF = b'("APPLICATION" "PDF" ("NAME" "documento.pdf") NIL NIL "BASE64" 100 NIL ("ATTACHMENT" ("FILENAME" "documento.pdf")) NIL NIL)'
 
 
-class TestV06Transport(unittest.TestCase):
+class TestIMAPMetadata(unittest.TestCase):
     def setUp(self):
         self.conn = MagicMock()
         self.session = ro.ReadOnlyIMAP(self.conn)
@@ -47,16 +47,16 @@ class TestV06Transport(unittest.TestCase):
         self.conn.uid.assert_not_called()
 
     def test_bodystructure_no_attachment_and_pdf(self):
-        self.assertEqual(bs.parse_hints(b"1 (UID 1 BODYSTRUCTURE " + TEXT + b")"), [])
+        self.assertEqual(bs.fetch_hint(b"1 (UID 1 BODYSTRUCTURE " + TEXT + b")"), (1, []))
         mixed = b'(' + TEXT + PDF + b' "MIXED" ("BOUNDARY" "a") NIL NIL NIL)'
         self.assertEqual(bs.fetch_hint(b"1 (UID 8 BODYSTRUCTURE " + mixed + b")"), (8,[("documento.pdf","application/pdf")]))
         self.assertEqual(bs.fetch_hint(b"1 (BODYSTRUCTURE " + mixed + b" UID 8)"), (8,[("documento.pdf","application/pdf")]))
 
     def test_bodystructure_unknown_and_spoofed_uid(self):
-        self.assertIsNone(bs.parse_hints(b'1 (UID 2 BODYSTRUCTURE ("TEXT" "PLAIN" NIL NIL NIL "7BIT" 2 1))'))
-        self.assertIsNone(bs.parse_hints(b'1 (UID 2 BODYSTRUCTURE ("TEXT" "PLAIN" {3}'))
+        self.assertIsNone(bs.fetch_hint(b'1 (UID 2 BODYSTRUCTURE ("TEXT" "PLAIN" NIL NIL NIL "7BIT" 2 1))'))
+        self.assertIsNone(bs.fetch_hint(b'1 (UID 2 BODYSTRUCTURE ("TEXT" "PLAIN" {3}'))
         self.assertIsNone(bs.fetch_hint(b'1 (BODYSTRUCTURE ' + PDF.replace(b'documento.pdf',b'UID 55') + b')'))
-        self.assertIsNone(bs.parse_hints(b"1 (BODYSTRUCTURE " + b"("*300 + b")"*300 + b")"))
+        self.assertIsNone(bs.fetch_hint(b"1 (BODYSTRUCTURE " + b"("*300 + b")"*300 + b")"))
 
     def test_attachment_metadata_read_only(self):
         self.conn.uid.return_value = ("OK", [b"1 (UID 9 BODYSTRUCTURE " + PDF + b")",

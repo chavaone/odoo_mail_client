@@ -4,10 +4,10 @@ from email.message import EmailMessage
 from unittest import TestCase
 from unittest.mock import MagicMock, patch
 
-from test_v06 import ro, bs, PDF, outgoing, writing, transport
+from test_imap_metadata import ro, bs, PDF, outgoing, writing, transport
 from test_mime import m
 
-plan = importlib.import_module("steg_v06_services.sync_plan")
+plan = importlib.import_module("steg_test_core_services.sync_plan")
 
 
 class TestScanPlan(TestCase):

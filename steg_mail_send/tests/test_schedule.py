@@ -2,12 +2,13 @@ import os
 import uuid
 from unittest.mock import patch
 
-from odoo.tests import TransactionCase, tagged
+from odoo.tests import tagged
+from odoo.addons.steg_mail.tests.common import EncryptedMailCase
 from odoo.exceptions import AccessError, UserError
 
 
 @tagged("post_install", "-at_install")
-class TestSchedule(TransactionCase):
+class TestSchedule(EncryptedMailCase):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
@@ -19,9 +20,9 @@ class TestSchedule(TransactionCase):
                                  "groups_id":[(6,0,[group.id])]})
         cls.account = cls.env["steg.mail.account"].sudo().create({
             "name":"Schedule test", "email":"schedule@example.invalid", "imap_host":"mail.example.invalid",
-            "imap_login":"schedule@example.invalid", "imap_secret_env":"STEG_MAIL_SECRET_TEST",
+            "imap_login":"schedule@example.invalid", "imap_password": "test-imap-password",
             "smtp_enabled":True,"smtp_host":"mail.example.invalid","smtp_login":"schedule@example.invalid",
-            "smtp_secret_env":"STEG_MAIL_SECRET_TEST","access_ids":[(0,0,{"user_id":cls.editor.id,"role":"editor"}),
+            "smtp_password": "test-smtp-password","access_ids":[(0,0,{"user_id":cls.editor.id,"role":"editor"}),
                 (0,0,{"user_id":cls.other.id,"role":"editor"})]})
 
     def test_schedule_edit_and_cancel_without_delivery(self):

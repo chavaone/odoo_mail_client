@@ -84,11 +84,8 @@ def normalized(data, require_recipient=False):
         if len(body) > MAX_BODY:
             raise ComposeError("Plain alternative is too large.")
     # The chosen signature is a private draft snapshot, not a live reference.
-    legacy_embedded = data.get("signature_legacy_embedded", False)
-    if type(legacy_embedded) is not bool:
-        raise ComposeError("Invalid signature metadata.")
     signature_id = data.get("signature_id", 0)
-    if type(signature_id) is not int or signature_id < -1:
+    if type(signature_id) is not int or signature_id < 0:
         raise ComposeError("Invalid signature selection.")
     signature = data.get("signature_html", "")
     if not isinstance(signature, str) or len(signature) > 16000:
@@ -121,7 +118,7 @@ def normalized(data, require_recipient=False):
         attachments.append({"name": name, "data": base64.b64encode(raw).decode("ascii")})
     return {"to": ", ".join(to), "cc": ", ".join(cc), "bcc": ", ".join(bcc),
             "subject": subject, "body": body, "body_html": body_html, "attachments": attachments,
-            "signature_id": signature_id, "signature_html": signature, "signature_legacy_embedded": legacy_embedded}
+            "signature_id": signature_id, "signature_html": signature}
 
 
 def build(sender, data, message_id=None, references=(), in_reply_to=None, send_date=None):

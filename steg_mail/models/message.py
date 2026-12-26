@@ -40,7 +40,6 @@ class MailFolder(models.Model):
     incremental_uid = fields.Char(readonly=True, groups=ADMIN)
     backfill_uid = fields.Char(readonly=True, groups=ADMIN)
     backfill_pending = fields.Boolean(default=True, readonly=True, groups=ADMIN)
-    backfill_turn = fields.Boolean(default=True, readonly=True, groups=ADMIN)
     scan_turn = fields.Integer(default=0, readonly=True, groups=ADMIN)
     retry_uids = fields.Json(default=lambda self: [], readonly=True, groups=ADMIN)
     retry_count = fields.Integer(readonly=True, groups=ADMIN)
@@ -138,9 +137,6 @@ class MailFolder(models.Model):
             result.update(m.id for m in candidates if first.get((m[field], m.size_bytes), m.id) < m.id)
         return result
 
-    def _steg_is_reindexed_arrival(self, message):
-        return message.id in self._steg_reindexed_arrival_ids(message)
-
     def _steg_new_inbox_locations(self, locations):
         """Extension hook, inside the indexing transaction, for genuinely new UIDs."""
         return None
@@ -182,7 +178,7 @@ class MailFolder(models.Model):
         old = int(self.backfill_uid or 0)
         retries = sync_plan.retry_queue(self.retry_uids)
         due = (not self.last_reconcile or self.last_reconcile <= now - timedelta(hours=24)
-               or self.indexed_since != since or not self.incremental_uid)
+               or self.indexed_since != since)
         if due:
             missing, remote_max = self._reconcile_inventory(session, remote, scope, since, baseline)
             # Known/vanished/out-of-history gaps no longer need retries.
@@ -196,7 +192,7 @@ class MailFolder(models.Model):
             historical_end = baseline
             self.write({"last_reconcile": now, "indexed_since": since})
         else:
-            uidnext = getattr(session, "uidnext", None)
+            uidnext = session.uidnext
             upper = uidnext - 1 if type(uidnext) is int else None
             recent_end = sync_plan.scan_end(high, upper, batch)
             recent = session.search_range(high + 1, recent_end)
@@ -249,7 +245,7 @@ class MailFolder(models.Model):
         if absent:
             absent -= session.search_exact(absent)
             Location.browse([by_uid[u].id for u in absent]).write({"remote_present": False})
-        if self.account_id.index_attachment_metadata and hasattr(session, "attachment_hints"):
+        if self.account_id.index_attachment_metadata:
             candidates = (Location.browse([known[u].id for u in fetched if u in known]) | window)
             self._index_attachment_hints(session, candidates)
         self.write({"last_sync": now, "last_error": _("Some message headers await retry.") if retries else False,

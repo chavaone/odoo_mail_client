@@ -1,10 +1,12 @@
 from datetime import date
 
-from odoo.tests import TransactionCase, tagged
+from odoo.tests import tagged
+from odoo.addons.steg_mail.tests.common import EncryptedMailCase
 
 
 class SimulatedMailbox:
     validity = 1
+    uidnext = None
 
     def __init__(self):
         self.uids = {2, 5}
@@ -29,17 +31,20 @@ class SimulatedMailbox:
         return {uid: ({"subject": f"Message {uid}", "size_bytes": 100},
                       self.flags([uid])[uid]) for uid in uids if uid in self.uids and uid not in self.failed_uids}
 
+    def attachment_hints(self, uids):
+        return {uid: [] for uid in uids if uid in self.uids}
+
     def flags(self, uids):
         return {uid: {"is_seen": self.seen, "is_flagged": False, "is_deleted": False}
                 for uid in uids if uid in self.uids}
 
 
 @tagged("post_install", "-at_install")
-class TestMailSync(TransactionCase):
+class TestMailSync(EncryptedMailCase):
     def test_uid_dedup_and_validity_change(self):
         account = self.env["steg.mail.account"].sudo().create({
             "name": "Simulated", "email": "test@example.invalid", "imap_host": "mail.example.invalid",
-            "imap_login": "test", "imap_secret_env": "STEG_MAIL_SECRET_TEST",
+            "imap_login": "test", "imap_password": "test-imap-password",
         })
         folder = self.env["steg.mail.folder"].sudo().create({
             "account_id": account.id, "name": "INBOX", "wire_key": "SU5CT1g=", "sync_enabled": True,
@@ -66,7 +71,7 @@ class TestMailSync(TransactionCase):
     def test_incremental_fast_path_and_unfetched_gap(self):
         account = self.env["steg.mail.account"].sudo().create({
             "name": "Incremental", "email": "incremental@example.invalid", "imap_host": "mail.example.invalid",
-            "imap_login": "test", "imap_secret_env": "STEG_MAIL_SECRET_TEST",
+            "imap_login": "test", "imap_password": "test-imap-password",
         })
         folder = self.env["steg.mail.folder"].sudo().create({
             "account_id": account.id, "name": "INBOX", "wire_key": "SU5CT1g=", "sync_enabled": True,

@@ -1,10 +1,11 @@
 """Odoo 18 integration scenarios; no mail network calls."""
 from odoo.exceptions import AccessError, UserError
-from odoo.tests import TransactionCase, tagged
+from odoo.tests import tagged
+from odoo.addons.steg_mail.tests.common import EncryptedMailCase
 
 
 @tagged("post_install", "-at_install")
-class TestCollaboration(TransactionCase):
+class TestCollaboration(EncryptedMailCase):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
@@ -19,7 +20,7 @@ class TestCollaboration(TransactionCase):
         cls.reader = make_user("reader", [group.id])
         cls.outside = make_user("outside", [adm.id])
         vals = {"email": "collab@example.invalid", "imap_host": "mail.example.invalid",
-                "imap_login": "collab", "imap_secret_env": "STEG_MAIL_SECRET_TEST"}
+                "imap_login": "collab", "imap_password": "test-imap-password"}
         Account=cls.env["steg.mail.account"].sudo()
         cls.a=Account.create(dict(vals,name="Collab A",access_ids=[
             (0,0,{"user_id":cls.manager.id,"role":"manager"}),

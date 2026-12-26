@@ -1,4 +1,6 @@
-# STEG Mail — planificación para Odoo 18 Community
+# STEG Mail — planificación e historial para Odoo 18 Community
+
+La documentación de funcionamiento vigente es README.md. Las entradas anteriores son únicamente el historial del desarrollo; la versión actual está destinada a instalaciones limpias.
 
 ## V0.1 (18.0.0.1.0): núcleo de consulta, implementado
 - Cuentas IMAP con TLS; permisos por cuenta; descubrimiento y selección de carpetas.
@@ -83,3 +85,11 @@ La v0.6 amplía la productividad y sincronización sin alterar el principio de u
 - Una clave maestra por entorno, campos de entrada sin almacenamiento ni lectura de contraseña, cifrado vinculado a cuenta/protocolo/conexión.
 - Compatibilidad con secret variables legacy, protección de base autorizada y ausencia de fallback si falla el descifrado.
 - Pruebas independientes de cifrado y transporte; casos ORM/formulario/ACL preparados para validar en Odoo 18.
+
+
+## V0.7.3 (18.0.0.7.3): limpieza para instalaciones nuevas
+- Un único sistema de credenciales cifradas IMAP/SMTP; eliminar campos, variables individuales y resolutores antiguos.
+- Un único gestor de firmas personales y compartidas, sin firma incrustada de versiones de desarrollo.
+- Eliminar scripts de migración, renderizador de previsualización y analizadores duplicados, campos sin uso y adaptadores obsoletos.
+- Mantener protecciones de acceso, base autorizada, deduplicación, historial y comportamiento IMAP seguro. Pruebas actualizadas con clave generada y cuentas ficticias.
+- No se garantiza actualización de bases creadas con versiones de desarrollo anteriores. Instalar en una base limpia.

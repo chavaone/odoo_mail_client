@@ -42,12 +42,10 @@ export class Compose extends Component {
             accountId: this.props.accountId, mode: this.props.mode, token: draftToken(), draftId: this.props.draftId || false,
             sourceId: this.props.sourceId || false, data: { to: "", cc: "", bcc: "", subject: "", body: "", attachments: [] },
             targets: [], target: false, query: "", busy: false, suggesting: false, error: "", initialized: false,
-            editorKey: 0, scheduledAt: "", showSchedule: false, revision: false, signatureNotice: "", signatures: [], legacyEmbedded:false, presenceOthers:[], presenceUnavailable:false,
+            editorKey: 0, scheduledAt: "", showSchedule: false, revision: false, signatureNotice: "", signatures: [], presenceOthers:[], presenceUnavailable:false,
         });
         this.suggestVersion = 0;
         this.editor = null;
-        this.captureSignatureBaseline = true;
-        this.signatureBaseline = null;
         this.presenceToken=draftToken();this.presenceTimer=null;this.presenceInFlight=false;this.disposed=false;
         onWillStart(async()=>{await this.initialize();if(this.state.initialized&&this.isReply){await this.checkPresence();if(!this.disposed)this.presenceTimer=setInterval(()=>this.checkPresence(),25000);}});
         onWillDestroy(()=>{
@@ -66,10 +64,6 @@ export class Compose extends Component {
     get timezone() { return user.tz || "UTC"; }
     onEditorLoad(editor) {
         this.editor = editor;
-        if (this.captureSignatureBaseline) {
-            this.signatureBaseline = this.currentHTML();
-            this.captureSignatureBaseline = false;
-        }
     }
     currentHTML() {
         return this.editor?.editable ? this.editor.getContent() : (this.state.data.body_html || textToHTML(this.state.data.body));
@@ -95,11 +89,6 @@ export class Compose extends Component {
                     mode: restored.mode, sourceId: restored.source_id, target: restored.target, revision: restored.revision,
                     scheduledAt: restored.scheduled_at || "", showSchedule: !!restored.scheduled_at });
                 if (restored.target) this.state.targets = [restored.target];
-                this.state.legacyEmbedded=!("signature_html" in restored.data)||restored.data.signature_legacy_embedded===true;
-                if(this.state.legacyEmbedded){
-                    this.state.data.signature_id=0;this.state.data.signature_html="";this.state.data.signature_legacy_embedded=true;
-                    this.state.signatureNotice=_t("An older draft may contain an embedded signature. Remove it manually before selecting another signature.");
-                }
                 const options=await this.orm.call(MESSAGE,"compose_signatures",[this.state.accountId]);
                 this.state.signatures=options.rows;
             } else {
@@ -148,11 +137,9 @@ export class Compose extends Component {
         const id=Number(ev.target.value);
         if(id===this.state.data.signature_id)return;
         const row=this.state.signatures.find(s=>s.id===id);
-        const apply=()=>{this.state.data.signature_id=row?.id||0;this.state.data.signature_html=row?.html||"";this.state.signatureNotice="";this.state.legacyEmbedded=false;this.state.data.signature_legacy_embedded=false;};
-        if(this.state.legacyEmbedded&&row){
-            ev.target.value=String(this.state.data.signature_id||0);
-            this.collaborationDialog.add(ConfirmationDialog,{body:_t("This older draft may already contain a signature inside the body. Have you removed the old signature manually?"),confirm:apply});
-        }else apply();
+        this.state.data.signature_id = row?.id || 0;
+        this.state.data.signature_html = row?.html || "";
+        this.state.signatureNotice = "";
     }
     openSignatures(){
         this.collaborationDialog.add(SignatureDialog,{accountId:this.state.accountId,onChanged:options=>{this.state.signatures=options.rows;}});

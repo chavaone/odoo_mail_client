@@ -22,8 +22,6 @@ class MailAccount(models.Model):
     imap_security = fields.Selection([("ssl", "Implicit TLS"), ("starttls", "STARTTLS")],
                                     default="ssl", required=True, groups=ADMIN)
     imap_login = fields.Char(required=True, groups=ADMIN)
-    imap_secret_env = fields.Char(groups=ADMIN, copy=False, string="Legacy IMAP secret variable",
-        help="Optional legacy environment variable beginning with STEG_MAIL_SECRET_. Enter a password to use encrypted database storage instead.")
     imap_password = fields.Char(string="IMAP password", groups=ADMIN, compute="_compute_password_input",
         inverse="_inverse_password_input", store=False, copy=False, exportable=False, trim=False,
         help="Enter a new password to save it encrypted. Leave empty to keep the current credential.")
@@ -48,7 +46,7 @@ class MailAccount(models.Model):
     last_error = fields.Char(readonly=True, groups=ADMIN)
     log_ids = fields.One2many("steg.mail.sync.log", "account_id", groups=ADMIN)
 
-    @api.constrains("imap_host", "imap_port", "imap_secret_env", "sync_interval", "headers_per_folder",
+    @api.constrains("imap_host", "imap_port", "sync_interval", "headers_per_folder",
                     "folders_per_sync", "cache_days", "max_preview_mb")
     def _check_config(self):
         for rec in self:
@@ -56,8 +54,6 @@ class MailAccount(models.Model):
                 raise ValidationError(_("Enter an IMAP hostname, not a URL."))
             if not 1 <= rec.imap_port <= 65535:
                 raise ValidationError(_("Invalid IMAP port."))
-            if rec.imap_secret_env and not transport.SECRET_RE.fullmatch(rec.imap_secret_env):
-                raise ValidationError(_("Enter a secret variable beginning with STEG_MAIL_SECRET_."))
             if not (1 <= rec.sync_interval <= 1440 and 1 <= rec.headers_per_folder <= 500
                     and 1 <= rec.folders_per_sync <= 10 and 1 <= rec.cache_days <= 365
                     and 1 <= rec.max_preview_mb <= 20):
@@ -102,17 +98,11 @@ class MailAccount(models.Model):
         changes = {}
         for protocol in self._credential_protocols():
             password_key = protocol + "_password"
-            env_key = protocol + "_secret_env"
             password = vals.pop(password_key, False)
             if password is not False and password is not None and password != "":
                 if not isinstance(password, str):
                     raise ValidationError(_("Enter a valid mailbox password."))
                 changes[protocol] = password
-                # A password entered in Odoo explicitly replaces the legacy mode.
-                vals[env_key] = False
-            elif vals.get(env_key):
-                # An explicit legacy variable replaces the encrypted credential.
-                changes[protocol] = None
         if changes and not (self.env.su or self.env.user.has_group(ADMIN)):
             raise AccessError(_("Only mail administrators can change credentials."))
         return vals, changes
@@ -121,9 +111,6 @@ class MailAccount(models.Model):
         for rec in self:
             for protocol, password in changes.items():
                 row = rec._credential(protocol)
-                if password is None:
-                    row.unlink()
-                    continue
                 try:
                     token = credentials.encrypt_password(password, rec._credential_binding(protocol))
                 except credentials.CredentialError as exc:
@@ -140,12 +127,12 @@ class MailAccount(models.Model):
             for protocol in self._credential_protocols():
                 if protocol == "smtp" and not rec.smtp_enabled:
                     continue
-                if not rec[protocol + "_secret_env"] and not rec._credential(protocol):
-                    raise ValidationError(_("Configure a password or legacy secret variable for %s.", protocol.upper()))
+                if not rec._credential(protocol):
+                    raise ValidationError(_("Configure a password for %s.", protocol.upper()))
 
     def _check_credential_endpoint_updates(self, vals, changes):
         # Do not let a stored password be sent to a different remote endpoint.
-        # A new password (or explicit legacy variable) is required for a change.
+        # A new password is required for a change.
         for rec in self:
             for protocol in self._credential_protocols():
                 keys = [protocol + "_" + suffix for suffix in ("host", "port", "security", "login")]
@@ -167,6 +154,12 @@ class MailAccount(models.Model):
     def write(self, vals):
         self.check_access("write")
         vals, changes = self._prepare_credentials(vals)
+        connection_keys = {p + "_" + suffix for p in self._credential_protocols()
+                           for suffix in ("host", "port", "security", "login")}
+        if changes or connection_keys.intersection(vals):
+            for rec in self.sorted("id"):
+                if not rec.sudo()._lock():
+                    raise UserError(_("This mailbox is busy. Try again later."))
         self._check_credential_endpoint_updates(vals, changes)
         if {"imap_host", "imap_login"} & set(vals) and not self.env.su:
             for rec in self:
@@ -174,7 +167,7 @@ class MailAccount(models.Model):
                 if changed and self.env["steg.mail.message"].sudo().search_count([("account_id", "=", rec.id)]):
                     raise UserError(_("Use a new account when changing the remote mailbox of an indexed account."))
         # Only run credential checks on configuration changes, not on sync logs.
-        relevant = {"smtp_enabled", "sync_enabled"} | {p + "_secret_env" for p in self._credential_protocols()}
+        relevant = {"smtp_enabled", "sync_enabled"}
         if not changes and not relevant.intersection(vals):
             return super().write(vals)
         with self.env.cr.savepoint():
@@ -202,13 +195,12 @@ class MailAccount(models.Model):
             raise AccessError(_("Mail credentials are private."))
         transport.assert_allowed_db(self.env.cr.dbname)
         row = self._credential(protocol)
-        if row:
-            try:
-                return credentials.decrypt_password(row.ciphertext, self._credential_binding(protocol))
-            except credentials.CredentialError as exc:
-                # Never fall back to a legacy password when decryption fails.
-                raise transport.MailError(str(exc)) from None
-        return transport.get_secret(self.env.cr.dbname, self[protocol + "_secret_env"])
+        if not row:
+            raise transport.MailError("Mailbox password is not configured.")
+        try:
+            return credentials.decrypt_password(row.ciphertext, self._credential_binding(protocol))
+        except credentials.CredentialError as exc:
+            raise transport.MailError(str(exc)) from None
 
     def _connection(self):
         self.ensure_one()

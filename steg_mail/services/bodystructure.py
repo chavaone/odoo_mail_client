@@ -145,20 +145,6 @@ def _filename(disposition, params):
     return ""
 
 
-def parse_hints(data):
-    """Return list of (filename, MIME type), or None if indeterminate."""
-    if not isinstance(data, bytes) or len(data) > MAX_BYTES:
-        return None
-    match = re.search(rb"\bBODYSTRUCTURE\s*(?=\()", data, re.I)
-    if not match:
-        return None
-    try:
-        tree, _end = _tree(data, match.end())
-        return _hints_from_tree(tree)
-    except (ValueError, IndexError, TypeError, UnicodeError, LookupError, RecursionError):
-        return None
-
-
 def fetch_hint(data):
     """Match only a top-level UID, never UID-shaped text inside MIME parameters."""
     if not isinstance(data, bytes) or len(data) > MAX_BYTES:

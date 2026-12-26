@@ -1,9 +1,10 @@
 from odoo.exceptions import AccessError
-from odoo.tests import TransactionCase, tagged
+from odoo.tests import tagged
+from odoo.addons.steg_mail.tests.common import EncryptedMailCase
 
 
 @tagged("post_install", "-at_install")
-class TestChatterLinks(TransactionCase):
+class TestChatterLinks(EncryptedMailCase):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
@@ -18,7 +19,7 @@ class TestChatterLinks(TransactionCase):
                                   "groups_id": [(6, 0, [group.id])]})
         Account = cls.env["steg.mail.account"].sudo()
         values = {"email": "mailbox@example.invalid", "imap_host": "mail.example.invalid",
-                  "imap_login": "mailbox@example.invalid", "imap_secret_env": "STEG_MAIL_SECRET_TEST"}
+                  "imap_login": "mailbox@example.invalid", "imap_password": "test-imap-password"}
         cls.account = Account.create(dict(values, name="Chatter A", access_ids=[
             (0, 0, {"user_id": cls.reader.id, "role": "reader"}),
             (0, 0, {"user_id": cls.editor.id, "role": "editor"})]))

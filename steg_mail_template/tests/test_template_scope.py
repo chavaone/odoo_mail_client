@@ -1,9 +1,10 @@
-from odoo.tests import TransactionCase, tagged
+from odoo.tests import tagged
+from odoo.addons.steg_mail.tests.common import EncryptedMailCase
 from odoo.exceptions import AccessError
 
 
 @tagged("post_install", "-at_install")
-class TestTemplateScope(TransactionCase):
+class TestTemplateScope(EncryptedMailCase):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
@@ -13,9 +14,9 @@ class TestTemplateScope(TransactionCase):
         cls.b = User.create({"name":"Template editor","login":"steg-template-b","groups_id":[(6,0,[group.id])]})
         cls.account = cls.env["steg.mail.account"].sudo().create({
             "name":"Template account","email":"template@example.invalid","imap_host":"mail.example.invalid",
-            "imap_login":"template@example.invalid","imap_secret_env":"STEG_MAIL_SECRET_TEST",
+            "imap_login":"template@example.invalid","imap_password": "test-imap-password",
             "smtp_enabled":True,"smtp_host":"mail.example.invalid","smtp_login":"template@example.invalid",
-            "smtp_secret_env":"STEG_MAIL_SECRET_TEST","access_ids":[(0,0,{"user_id":cls.a.id,"role":"editor"}),
+            "smtp_password": "test-smtp-password","access_ids":[(0,0,{"user_id":cls.a.id,"role":"editor"}),
                 (0,0,{"user_id":cls.b.id,"role":"editor"})]})
         cls.partner = cls.env["res.partner"].create({"name":"Ada Example", "email":"ada@example.invalid"})
 

@@ -33,7 +33,6 @@ class TestMailCredentials(TransactionCase):
         env = patch.dict(os.environ, {
             "STEG_MAIL_MASTER_KEY": Fernet.generate_key().decode(),
             "STEG_MAIL_ALLOWED_DB": self.env.cr.dbname,
-            "STEG_MAIL_SECRET_TEST": "legacy-only-test",
         })
         env.start()
         self.addCleanup(env.stop)
@@ -42,7 +41,6 @@ class TestMailCredentials(TransactionCase):
         account = self.Account.create(dict(self.values, imap_password="test-only-secret"))
         self.assertFalse(account.imap_password)
         self.assertTrue(account.imap_password_configured)
-        self.assertFalse(account.imap_secret_env)
         self.assertFalse(account._fields["imap_password"].store)
         private = account.sudo()._credential("imap")
         self.assertNotIn("test-only-secret", private.ciphertext)
@@ -68,17 +66,14 @@ class TestMailCredentials(TransactionCase):
             form.imap_password = "replacement"
         self.assertEqual(account.sudo()._mail_password("imap"), "replacement")
 
-    def test_legacy_switch_and_blank_preserves(self):
-        account = self.Account.create(dict(self.values, imap_secret_env="STEG_MAIL_SECRET_TEST"))
-        self.assertEqual(account.sudo()._mail_password("imap"), "legacy-only-test")
-        account.write({"imap_password": "encrypted-only-test"})
-        self.assertFalse(account.imap_secret_env)
+    def test_password_required_and_blank_preserves(self):
+        with self.assertRaises(ValidationError):
+            self.Account.create(self.values)
+        account = self.Account.create(dict(self.values, imap_password="encrypted-only-test"))
         account.write({"imap_password": False, "name": "Renamed"})
         self.assertEqual(account.sudo()._mail_password("imap"), "encrypted-only-test")
-        account.write({"imap_secret_env": "STEG_MAIL_SECRET_TEST"})
-        self.assertFalse(account.imap_password_configured)
-        self.assertFalse(account.sudo()._credential("imap"))
-        self.assertEqual(account.sudo()._mail_password("imap"), "legacy-only-test")
+        account.write({"imap_password": "replacement"})
+        self.assertEqual(account.sudo()._mail_password("imap"), "replacement")
 
     def test_bad_key_clone_and_endpoint_change(self):
         account = self.Account.create(dict(self.values, imap_password="test-secret"))

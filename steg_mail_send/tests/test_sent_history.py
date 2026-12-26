@@ -1,10 +1,11 @@
-from odoo.tests import TransactionCase, tagged
+from odoo.tests import tagged
+from odoo.addons.steg_mail.tests.common import EncryptedMailCase
 from odoo.exceptions import AccessError
 from ..services import outgoing
 
 
 @tagged("post_install", "-at_install")
-class TestSentHistory(TransactionCase):
+class TestSentHistory(EncryptedMailCase):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
@@ -18,8 +19,8 @@ class TestSentHistory(TransactionCase):
         cls.account = cls.env["steg.mail.account"].sudo().create({
             "name": "SMTP test", "email": "sender@example.invalid",
             "imap_host": "mail.example.invalid", "imap_login": "sender@example.invalid",
-            "imap_secret_env": "STEG_MAIL_SECRET_TEST", "smtp_enabled": True, "smtp_host": "mail.example.invalid",
-            "smtp_login": "sender@example.invalid", "smtp_secret_env": "STEG_MAIL_SECRET_TEST",
+            "imap_password": "test-imap-password", "smtp_enabled": True, "smtp_host": "mail.example.invalid",
+            "smtp_login": "sender@example.invalid", "smtp_password": "test-smtp-password",
             "chatter_publish_sent": True, "chatter_import_sent": True,
             "access_ids": [(0, 0, {"user_id": cls.editor.id, "role": "editor"})]})
         cls.partner = cls.env["res.partner"].create({"name": "Mail recipient", "email": "recipient@example.invalid"})

@@ -2,11 +2,12 @@ import os
 from unittest.mock import MagicMock, patch
 
 from odoo.exceptions import AccessError, UserError
-from odoo.tests import TransactionCase, tagged
+from odoo.tests import tagged
+from odoo.addons.steg_mail.tests.common import EncryptedMailCase
 
 
 @tagged("post_install", "-at_install")
-class TestManagement(TransactionCase):
+class TestManagement(EncryptedMailCase):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
@@ -16,7 +17,7 @@ class TestManagement(TransactionCase):
             "groups_id": [(6, 0, [group.id])]}) for role in ("manager", "reader", "editor")]
         cls.account = cls.env["steg.mail.account"].sudo().create({
             "name": "Bulk test", "email": "bulk@example.invalid", "imap_host": "mail.example.invalid",
-            "imap_login": "bulk", "imap_secret_env": "STEG_MAIL_SECRET_TEST", "imap_write_enabled": True,
+            "imap_login": "bulk", "imap_password": "test-imap-password", "imap_write_enabled": True,
             "imap_folder_manage_enabled": True, "access_ids": [(0, 0, {"user_id": u.id, "role": role})
                 for u, role in [(cls.manager, "manager"), (cls.reader, "reader"), (cls.editor, "editor")]],
         })

@@ -15,13 +15,13 @@ def load(name, path):
     spec.loader.exec_module(result)
     return result
 
-package = types.ModuleType("steg_v05_send")
+package = types.ModuleType("steg_test_rich_send")
 package.__path__ = [str(BASE / "steg_mail_send/services")]
 sys.modules[package.__name__] = package
-rich = load("steg_v05_send.richtext", "steg_mail_send/services/richtext.py")
-outgoing = load("steg_v05_send.outgoing", "steg_mail_send/services/outgoing.py")
-rendering = load("steg_v05_render", "steg_mail_template/services/rendering.py")
-matching = load("steg_v05_rules", "steg_mail_rules/services/matching.py")
+rich = load("steg_test_rich_send.richtext", "steg_mail_send/services/richtext.py")
+outgoing = load("steg_test_rich_send.outgoing", "steg_mail_send/services/outgoing.py")
+rendering = load("steg_test_render", "steg_mail_template/services/rendering.py")
+matching = load("steg_test_rules", "steg_mail_rules/services/matching.py")
 
 
 class RichMailTests(unittest.TestCase):

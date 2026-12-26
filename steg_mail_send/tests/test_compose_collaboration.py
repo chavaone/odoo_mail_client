@@ -2,11 +2,12 @@ from datetime import timedelta
 import uuid
 from odoo import fields
 from odoo.exceptions import AccessError
-from odoo.tests import TransactionCase, tagged
+from odoo.tests import tagged
+from odoo.addons.steg_mail.tests.common import EncryptedMailCase
 
 
 @tagged("post_install", "-at_install")
-class TestV07Compose(TransactionCase):
+class TestComposeCollaboration(EncryptedMailCase):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
@@ -17,9 +18,8 @@ class TestV07Compose(TransactionCase):
         cls.reader=User.create({"name":"Reader","login":"steg-v07-sign-reader","groups_id":[(6,0,[group.id])]})
         cls.account=cls.env["steg.mail.account"].sudo().create({
             "name":"Signatures","email":"sign@example.invalid","imap_host":"mail.example.invalid",
-            "imap_login":"sign","imap_secret_env":"STEG_MAIL_SECRET_TEST","smtp_enabled":True,
-            "smtp_host":"mail.example.invalid","smtp_login":"sign","smtp_secret_env":"STEG_MAIL_SECRET_TEST",
-            "smtp_signature":"Legacy",
+            "imap_login":"sign","imap_password": "test-imap-password","smtp_enabled":True,
+            "smtp_host":"mail.example.invalid","smtp_login":"sign","smtp_password": "test-smtp-password",
             "access_ids":[(0,0,{"user_id":cls.manager.id,"role":"manager"}),
                           (0,0,{"user_id":cls.editor.id,"role":"editor"}),
                           (0,0,{"user_id":cls.reader.id,"role":"reader"})]})
@@ -29,7 +29,7 @@ class TestV07Compose(TransactionCase):
         cls.reader_rpc=cls.message.with_user(cls.reader)
 
     def test_signature_priority_and_privacy(self):
-        self.assertEqual(self.editor_rpc.compose_signatures(self.account.id)["default_id"],-1)
+        self.assertEqual(self.editor_rpc.compose_signatures(self.account.id)["default_id"],0)
         shared=self.manager_rpc.compose_signature_save(self.account.id,False,"Shared","<p>Shared</p>",False,True)["default_id"]
         self.assertEqual(self.editor_rpc.compose_signatures(self.account.id)["default_id"],shared)
         personal=self.editor_rpc.compose_signature_save(self.account.id,False,"Personal","<p>Editor</p>",True,True)["default_id"]

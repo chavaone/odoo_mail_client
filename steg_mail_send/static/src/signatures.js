@@ -27,7 +27,7 @@ export class SignatureDialog extends Component {
         catch(e){this.state.error=e?.data?.message||e.message;}
         finally{this.state.busy=false;}
     }
-    update(result){this.state.rows=result.rows.filter(s=>s.id>0);this.state.canShare=result.can_share;this.props.onChanged(result);}
+    update(result){this.state.rows=result.rows;this.state.canShare=result.can_share;this.props.onChanged(result);}
     edit(s){
         this.editor=null;
         Object.assign(this.state,{id:s.id,name:s.name,html:s.html,personal:s.personal,default:s.default,error:"",key:this.state.key+1});

@@ -1,7 +1,7 @@
 {
     "name": "STEG Mail - Automatic Rules",
     "summary": "Prioritized inbox rules with safe IMAP actions, simulation and execution history",
-    "version": "18.0.0.7.2",
+    "version": "18.0.0.7.3",
     "author": "STEG",
     "license": "AGPL-3",
     "category": "Productivity",

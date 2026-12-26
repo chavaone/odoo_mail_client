@@ -3,10 +3,10 @@ from email import policy
 from email.parser import BytesParser
 from unittest import TestCase
 
-from test_v06 import outgoing
-from test_v05 import matching
+from test_imap_metadata import outgoing
+from test_richtext_templates_rules import matching
 
-export = importlib.import_module("steg_v06_services.export")
+export = importlib.import_module("steg_test_core_services.export")
 
 
 class TestPreviewAndExport(TestCase):
@@ -64,14 +64,16 @@ class TestSignatures(TestCase):
         self.assertEqual(envelope, ["to@example.invalid"])
         self.assertIn("Signature", outgoing.combined_body(normalized)[1])
 
-    def test_signature_is_sanitized_and_legacy_no_duplicate(self):
+    def test_signature_is_sanitized_and_invalid_selection_rejected(self):
         draft = {"to":"a@example.invalid", "body_html":"<b>Ola</b>",
                  "signature_id":5, "signature_html":"<script>bad()</script><p onclick='bad()'>STEG</p>"}
         values = outgoing.normalized(draft)
         self.assertNotIn("bad", values["signature_html"])
         self.assertIn("STEG", values["signature_html"])
-        legacy = outgoing.normalized({"body_html":"<p>Ola</p><p>Legacy signature</p>"})
-        self.assertEqual(outgoing.combined_body(legacy)[1], legacy["body_html"])
+        no_signature = outgoing.normalized({"body_html": "<p>Ola</p>"})
+        self.assertEqual(outgoing.combined_body(no_signature)[1], no_signature["body_html"])
+        with self.assertRaises(outgoing.ComposeError):
+            outgoing.normalized({"signature_id": -1})
         with self.assertRaises(outgoing.ComposeError):
             outgoing.normalized({"signature_html":"x"*16001})
 

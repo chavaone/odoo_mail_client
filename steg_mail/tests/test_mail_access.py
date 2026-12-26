@@ -1,10 +1,11 @@
 """Odoo TransactionCase; run on a disposable DB, no connection to real email."""
 from odoo.exceptions import AccessError
-from odoo.tests import TransactionCase, tagged
+from odoo.tests import tagged
+from odoo.addons.steg_mail.tests.common import EncryptedMailCase
 
 
 @tagged("post_install", "-at_install")
-class TestMailAccess(TransactionCase):
+class TestMailAccess(EncryptedMailCase):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
@@ -19,7 +20,7 @@ class TestMailAccess(TransactionCase):
                                  "groups_id": [(6, 0, [admin_group.id])]})
         Account = cls.env["steg.mail.account"].sudo()
         values = {"email": "test@example.invalid", "imap_host": "mail.example.invalid",
-                  "imap_login": "test@example.invalid", "imap_secret_env": "STEG_MAIL_SECRET_TEST"}
+                  "imap_login": "test@example.invalid", "imap_password": "test-imap-password"}
         cls.a = Account.create(dict(values, name="A", access_ids=[(0,0,{"user_id":cls.reader.id})]))
         cls.b = Account.create(dict(values, name="B", access_ids=[(0,0,{"user_id":cls.other.id})]))
         cls.msg_a = cls.env["steg.mail.message"].sudo().create({"account_id":cls.a.id,"subject":"Secret A"})

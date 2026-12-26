@@ -85,10 +85,6 @@ class SelectedMailbox:
             raise
 
 
-def select_uid(session, key, validity, uid):
-    return SelectedMailbox(session).prepare(key, validity, uid)[0]
-
-
 def set_flag(session, key, validity, uid, flag, value):
     if flag not in ("Seen", "Flagged") or type(value) is not bool:
         raise MailError("Unsupported flag.")

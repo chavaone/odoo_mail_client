@@ -1,16 +1,17 @@
 from unittest.mock import MagicMock
-from odoo.tests import TransactionCase, tagged
+from odoo.tests import tagged
+from odoo.addons.steg_mail.tests.common import EncryptedMailCase
 
 
 @tagged("post_install", "-at_install")
-class TestRuleQueue(TransactionCase):
+class TestRuleQueue(EncryptedMailCase):
     def test_new_uid_rule_and_backfill(self):
         admin = self.env["res.users"].with_context(no_reset_password=True).create({
             "name":"Rules admin","login":"steg-rules-admin",
             "groups_id":[(6,0,[self.env.ref("steg_mail.group_steg_mail_admin").id])]})
         account = self.env["steg.mail.account"].sudo().create({
             "name":"Rules account","email":"rules@example.invalid","imap_host":"mail.example.invalid",
-            "imap_login":"rules@example.invalid","imap_secret_env":"STEG_MAIL_SECRET_TEST",
+            "imap_login":"rules@example.invalid","imap_password": "test-imap-password",
             "sync_enabled":True,"imap_write_enabled":True,"rules_enabled":True,
             "access_ids":[(0,0,{"user_id":admin.id,"role":"editor"})]})
         folder = self.env["steg.mail.folder"].sudo().create({
@@ -36,7 +37,7 @@ class TestRuleQueue(TransactionCase):
             "groups_id":[(6,0,[self.env.ref("steg_mail.group_steg_mail_admin").id])]})
         account = self.env["steg.mail.account"].sudo().create({
             "name":"Local rules","email":"local@example.invalid","imap_host":"mail.example.invalid",
-            "imap_login":"local","imap_secret_env":"STEG_MAIL_SECRET_TEST","sync_enabled":True,
+            "imap_login":"local","imap_password": "test-imap-password","sync_enabled":True,
             "imap_write_enabled":False,"rules_enabled":True,
             "access_ids":[(0,0,{"user_id":admin.id,"role":"manager"})]})
         folder=self.env["steg.mail.folder"].sudo().create({

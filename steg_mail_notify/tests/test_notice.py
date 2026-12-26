@@ -1,9 +1,10 @@
 from unittest.mock import MagicMock
-from odoo.tests import TransactionCase, tagged
+from odoo.tests import tagged
+from odoo.addons.steg_mail.tests.common import EncryptedMailCase
 
 
 @tagged("post_install", "-at_install")
-class TestNotice(TransactionCase):
+class TestNotice(EncryptedMailCase):
     def test_optin_and_single_consumption(self):
         group = self.env.ref("steg_mail.group_steg_mail_user")
         User = self.env["res.users"].with_context(no_reset_password=True)
@@ -11,7 +12,7 @@ class TestNotice(TransactionCase):
         other = User.create({"name":"Notify other","login":"steg-notify-other","groups_id":[(6,0,[group.id])]})
         account = self.env["steg.mail.account"].sudo().create({
             "name":"Notice account","email":"notice@example.invalid","imap_host":"mail.example.invalid",
-            "imap_login":"notice@example.invalid","imap_secret_env":"STEG_MAIL_SECRET_TEST",
+            "imap_login":"notice@example.invalid","imap_password": "test-imap-password",
             "access_ids":[(0,0,{"user_id":member.id}),(0,0,{"user_id":other.id})]})
         folder = self.env["steg.mail.folder"].sudo().create({
             "account_id":account.id,"name":"INBOX","wire_key":"SU5CT1g=","is_inbox":True,

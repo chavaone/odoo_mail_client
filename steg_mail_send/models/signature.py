@@ -38,30 +38,15 @@ class Client(models.Model):
     @api.model
     def _steg_signature_options(self, account, role):
         rows = self._steg_signature_rows(account, role)
-        configured = account.sudo().smtp_signature_html or ""
-        if configured:
-            legacy = richtext.sanitize(str(configured))
-        else:
-            text = account.sudo().smtp_signature or ""
-            legacy = richtext.plain_to_html(text) if text else ""
-        if len(legacy) > 16000:
-            raise UserError(_("The configured signature is too large."))
-        if legacy:
-            rows.append({"id": -1, "name": _("Configured mailbox signature"), "html": legacy,
-                         "personal": False, "default": False, "can_edit": False})
         default = next((s for s in rows if s["personal"] and s["default"]), None)
         default = default or next((s for s in rows if not s["personal"] and s["default"]), None)
-        default = default or next((s for s in rows if s["id"] == -1), None)
         return {"rows": rows, "default_id": default["id"] if default else 0,
                 "default_html": default["html"] if default else "", "can_share": role == "manager"}
 
     @api.model
     def compose_signatures(self, account_id):
         account, role = self._steg_signature_account(account_id)
-        try:
-            return self._steg_signature_options(account, role)
-        except (ValueError, TypeError):
-            raise UserError(_("Invalid configured signature.")) from None
+        return self._steg_signature_options(account, role)
 
     @api.model
     def compose_signature_save(self, account_id, signature_id, name, html, personal=True, default=False):

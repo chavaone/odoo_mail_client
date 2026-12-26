@@ -1,7 +1,7 @@
 from odoo import _, api, fields, models
 from odoo.exceptions import UserError, ValidationError
 
-from odoo.addons.steg_mail.services.imap_readonly import SECRET_RE, MailError
+from odoo.addons.steg_mail.services.imap_readonly import MailError
 from ..services.outgoing import addresses, ComposeError, probe
 
 ADMIN = "steg_mail.group_steg_mail_admin"
@@ -15,7 +15,6 @@ class Account(models.Model):
     smtp_port = fields.Integer(default=465, groups=ADMIN)
     smtp_security = fields.Selection([("ssl", "Implicit TLS"), ("starttls", "STARTTLS")], default="ssl", groups=ADMIN)
     smtp_login = fields.Char(groups=ADMIN)
-    smtp_secret_env = fields.Char(groups=ADMIN, copy=False, string="Legacy SMTP secret variable")
     smtp_password = fields.Char(string="SMTP password", groups=ADMIN, compute="_compute_password_input",
         inverse="_inverse_password_input", store=False, copy=False, exportable=False, trim=False,
         help="Enter a new password to save it encrypted. Leave empty to keep the current credential.")
@@ -26,8 +25,6 @@ class Account(models.Model):
     def _credential_protocols(self):
         return super()._credential_protocols() + ("smtp",)
 
-    smtp_signature = fields.Text(groups=ADMIN, help="Optional plain text signature for new email and replies.")
-    smtp_signature_html = fields.Html(groups=ADMIN, sanitize=True, help="Optional formatted signature; takes precedence over the plain signature.")
     smtp_sent_mode = fields.Selection([("local", "Local copy / provider saves Sent"),
                                        ("append", "Append to specific IMAP Sent folder")],
                                       default="local", required=True, groups=ADMIN)
@@ -53,7 +50,7 @@ class Account(models.Model):
         string="Include sent native chatter emails in this mailbox",
         help="Copies qualifying Odoo chatter emails to the shared mailbox. ALL members can read that outgoing copy.")
 
-    @api.constrains("smtp_enabled", "smtp_host", "smtp_port", "smtp_security", "smtp_login", "smtp_secret_env",
+    @api.constrains("smtp_enabled", "smtp_host", "smtp_port", "smtp_security", "smtp_login",
                     "smtp_sent_mode", "smtp_sent_folder_id", "email")
     def _check_smtp(self):
         for rec in self:
@@ -66,8 +63,6 @@ class Account(models.Model):
                     raise ValidationError(_("Configure one mailbox address and a valid SMTP hostname."))
                 if not 1 <= rec.smtp_port <= 65535 or rec.smtp_security not in ("ssl", "starttls") or not rec.smtp_login:
                     raise ValidationError(_("Configure authenticated SMTP with TLS."))
-                if rec.smtp_secret_env and not SECRET_RE.fullmatch(rec.smtp_secret_env):
-                    raise ValidationError(_("Use a secret environment variable with the STEG_MAIL_SECRET_ prefix."))
             if rec.smtp_sent_mode == "append" and (not rec.smtp_sent_folder_id or rec.smtp_sent_folder_id.account_id != rec):
                 raise ValidationError(_("Select a Sent folder belonging to this mailbox."))
 

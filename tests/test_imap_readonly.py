@@ -5,6 +5,7 @@ import unittest
 from datetime import date, datetime
 from pathlib import Path
 from unittest.mock import patch
+from test_mime import m as mime
 
 spec = importlib.util.spec_from_file_location("imap_readonly", Path(__file__).resolve().parents[1] / "steg_mail/services/imap_readonly.py")
 m = importlib.util.module_from_spec(spec)
@@ -36,17 +37,22 @@ class FakeIMAP:
 
 
 class TransportTests(unittest.TestCase):
-    def test_db_guard_and_prefix(self):
-        with patch.dict(os.environ, {"STEG_MAIL_ALLOWED_DB":"one", "STEG_MAIL_SECRET_TEST":"secret"}, clear=True):
-            self.assertEqual(m.get_secret("one", "STEG_MAIL_SECRET_TEST"), "secret")
-            for db, name in [("clone","STEG_MAIL_SECRET_TEST"),("one","PATH"),("one","STEG_MAIL_SECRET_MISSING")]:
+    def test_database_guard_and_missing_password(self):
+        with patch.dict(os.environ, {"STEG_MAIL_ALLOWED_DB": "one"}, clear=True):
+            m.assert_allowed_db("one")
+            for db in ("clone", "", None):
                 with self.assertRaises(m.MailError):
-                    m.get_secret(db, name)
+                    m.assert_allowed_db(db)
+            with patch.object(m.imaplib, "IMAP4_SSL") as connect:
+                with self.assertRaises(m.MailError):
+                    with m.connect("one", "mail.invalid", 993, "ssl", "name", password=""):
+                        pass
+                connect.assert_not_called()
 
     def test_guard_before_network(self):
         with patch.dict(os.environ, {}, clear=True), patch.object(m.imaplib, "IMAP4_SSL") as connect:
             with self.assertRaises(m.MailError):
-                with m.connect("clone", "mail.invalid", 993, "ssl", "name", "STEG_MAIL_SECRET_TEST"):
+                with m.connect("clone", "mail.invalid", 993, "ssl", "name", password="test-password"):
                     pass
             connect.assert_not_called()
 
@@ -78,14 +84,14 @@ class TransportTests(unittest.TestCase):
         self.assertEqual(header["message_date"], datetime(2026,12,1,9))
         self.assertTrue(flags["is_seen"])
         self.assertTrue(session.flags([17])[17]["is_flagged"])
-        self.assertEqual(session.preview(17, 1000), "Ola")
+        self.assertEqual(mime.inspect_message(session.fetch_raw(17, 1000))["text"], "Ola")
         self.assertTrue(all(call[0] == "FETCH" for call in conn.calls))
         self.assertIn("BODY.PEEK[HEADER.FIELDS", conn.calls[0][2])
         self.assertIn("BODY.PEEK[]", conn.calls[2][2])
 
     def test_html_preview_no_remote_or_scripts(self):
         raw = b"Content-Type: text/html; charset=utf-8\r\n\r\n<html><head><style>hidden</style></head><body><p>Ola</p><img src='https://invalid.example/a'><script>alert(1)</script><p>Adeus</p></body></html>"
-        preview = m.text_preview(raw)
+        preview = mime.inspect_message(raw)["text"]
         self.assertIn("Ola", preview)
         self.assertIn("Adeus", preview)
         self.assertNotIn("alert", preview)
@@ -94,19 +100,19 @@ class TransportTests(unittest.TestCase):
 
     def test_attachment_not_rendered_as_body(self):
         raw = b"Content-Type: multipart/mixed; boundary=X\r\n\r\n--X\r\nContent-Type: text/plain\r\n\r\nreal body\r\n--X\r\nContent-Type: text/plain\r\nContent-Disposition: attachment; filename=test.txt\r\n\r\nattachment content\r\n--X--\r\n"
-        self.assertEqual(m.text_preview(raw), "real body")
+        self.assertEqual(mime.inspect_message(raw)["text"], "real body")
 
     def test_preview_length_limit(self):
         session = m.ReadOnlyIMAP(FakeIMAP())
         with self.assertRaises(m.MailError):
-            session.preview(17, 2)
+            session.fetch_raw(17, 2)
 
     def test_logout_without_close(self):
         fake = FakeIMAP()
         fake.login = lambda *a: None
         fake.logout = lambda: fake.calls.append(("LOGOUT",))
-        with patch.dict(os.environ, {"STEG_MAIL_ALLOWED_DB":"test", "STEG_MAIL_SECRET_TEST":"x"}, clear=True), patch.object(m.imaplib, "IMAP4_SSL", return_value=fake):
-            with m.connect("test", "mail.invalid", 993, "ssl", "user", "STEG_MAIL_SECRET_TEST") as session:
+        with patch.dict(os.environ, {"STEG_MAIL_ALLOWED_DB":"test"}, clear=True), patch.object(m.imaplib, "IMAP4_SSL", return_value=fake):
+            with m.connect("test", "mail.invalid", 993, "ssl", "user", password="test-password") as session:
                 session.examine(m.wire_key(b"INBOX"))
         self.assertEqual(fake.calls[-1], ("LOGOUT",))
 

@@ -1,10 +1,11 @@
 """Integration scenarios to run inside Odoo 18, without external mail credentials."""
 from odoo.exceptions import AccessError
-from odoo.tests import TransactionCase, tagged
+from odoo.tests import tagged
+from odoo.addons.steg_mail.tests.common import EncryptedMailCase
 
 
 @tagged("post_install", "-at_install")
-class TestMailClient(TransactionCase):
+class TestMailClient(EncryptedMailCase):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
@@ -14,7 +15,7 @@ class TestMailClient(TransactionCase):
         cls.reader = User.create({"name": "Client A", "login": "steg-v02-reader", "groups_id": [(6, 0, [group.id])]})
         cls.admin = User.create({"name": "Mail admin V2", "login": "steg-v02-admin", "groups_id": [(6, 0, [admin_group.id])]})
         account_values = {"email": "test@example.invalid", "imap_host": "mail.example.invalid",
-                          "imap_login": "test", "imap_secret_env": "STEG_MAIL_SECRET_TEST"}
+                          "imap_login": "test", "imap_password": "test-imap-password"}
         Account = cls.env["steg.mail.account"].sudo()
         cls.a = Account.create(dict(account_values, name="Test A", access_ids=[(0,0,{"user_id":cls.reader.id})]))
         cls.b = Account.create(dict(account_values, name="Test B"))

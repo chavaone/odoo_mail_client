@@ -8,7 +8,7 @@ LANES = ("recent", "recent", "recent", "history", "retry")
 
 
 def retry_queue(value):
-    """Normalize legacy/corrupt JSON without accepting bools or invalid UIDs."""
+    """Validate stored retry JSON without accepting bools or invalid UIDs."""
     if not isinstance(value, list):
         return []
     return list(dict.fromkeys(uid for uid in value

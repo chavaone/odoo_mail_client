@@ -10,11 +10,9 @@ from datetime import datetime, timezone
 from email import policy
 from email.parser import BytesParser
 from email.utils import parsedate_to_datetime
-from html.parser import HTMLParser
 
 MAX_UID = 4294967295
 MAX_HEADER_BYTES = 1024 * 1024
-SECRET_RE = re.compile(r"^STEG_MAIL_SECRET_[A-Z0-9_]+$")
 HEADER_FIELDS = "DATE FROM TO CC REPLY-TO SUBJECT MESSAGE-ID IN-REPLY-TO REFERENCES CONTENT-TYPE"
 MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 
@@ -28,21 +26,9 @@ def assert_allowed_db(dbname):
         raise MailError("Mail disabled: STEG_MAIL_ALLOWED_DB does not match this database.")
 
 
-def get_secret(dbname, name):
-    assert_allowed_db(dbname)
-    if not name or not SECRET_RE.fullmatch(name):
-        raise MailError("Invalid secret variable name.")
-    password = os.environ.get(name)
-    if not password:
-        raise MailError("IMAP secret is not configured in the environment.")
-    return password
-
-
 @contextmanager
-def connect(dbname, host, port, security, login, secret_name=None, timeout=15, *, password=None):
+def connect(dbname, host, port, security, login, *, password, timeout=15):
     assert_allowed_db(dbname)
-    if password is None:
-        password = get_secret(dbname, secret_name)
     if not isinstance(password, str) or not password:
         raise MailError("IMAP password is not configured.")
     conn = None
@@ -222,49 +208,6 @@ def parse_headers(raw, meta):
     }
 
 
-class _TextOnly(HTMLParser):
-    def __init__(self):
-        super().__init__(convert_charrefs=True)
-        self.hidden = 0
-        self.parts = []
-
-    def handle_starttag(self, tag, attrs):
-        if tag in {"script", "style", "head", "template", "iframe", "object"}:
-            self.hidden += 1
-        if not self.hidden and tag in {"p", "br", "div", "li", "tr", "h1", "h2", "h3"}:
-            self.parts.append("\n")
-
-    def handle_endtag(self, tag):
-        if tag in {"script", "style", "head", "template", "iframe", "object"}:
-            self.hidden = max(0, self.hidden - 1)
-        if not self.hidden and tag in {"p", "div", "li", "tr"}:
-            self.parts.append("\n")
-
-    def handle_data(self, data):
-        if not self.hidden:
-            self.parts.append(data)
-
-
-def text_preview(raw, limit=120000):
-    msg = BytesParser(policy=policy.default).parsebytes(raw)
-    body = msg.get_body(preferencelist=("plain", "html"))
-    if body is None:
-        return "(No text body)"
-    try:
-        content = body.get_content()
-    except (LookupError, UnicodeError, ValueError):
-        content = (body.get_payload(decode=True) or b"").decode("utf-8", "replace")
-    if not isinstance(content, str):
-        return "(No text body)"
-    if body.get_content_type() == "text/html":
-        parser = _TextOnly()
-        parser.feed(content)
-        parser.close()
-        content = "".join(parser.parts)
-    content = content.replace("\x00", "")
-    return content[:limit] + ("\n[Preview truncated]" if len(content) > limit else "")
-
-
 class ReadOnlyIMAP:
     def __init__(self, conn):
         self.conn = conn
@@ -404,9 +347,6 @@ class ReadOnlyIMAP:
                     raise MailError("Incomplete or changed message: synchronize again.")
                 return raw
         raise MailError("Message is no longer available in this folder.")
-
-    def preview(self, uid, max_bytes):
-        return text_preview(self.fetch_raw(uid, max_bytes))
 
 
 def encode_name(name):
