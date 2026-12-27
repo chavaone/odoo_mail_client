@@ -1,6 +1,6 @@
 /** @odoo-module **/
 
-import { Component, markup, onWillStart, onWillUnmount, useState } from "@odoo/owl";
+import { Component, markup, onWillStart, onWillUnmount, useExternalListener, useEffect, useRef, useState } from "@odoo/owl";
 import { registry } from "@web/core/registry";
 import { useService } from "@web/core/utils/hooks";
 import { _t } from "@web/core/l10n/translation";
@@ -28,10 +28,26 @@ export class StegMailClient extends Component {
             rows: [], more: false, remote: false, limited: false, matched: 0,
             listBusy: false, detailBusy: false, selectedId: false, detail: null,
             listError: "", detailError: "", mobile: "list",
+            contextOpen: null, expandedBodies: {}, contextMenu: null,
         });
         this.stateVersion = 0;
         this.listVersion = 0;
         this.previousGrouped = true;
+        this.selectionAnchor = false;
+        this.contextMenuFocus = null;
+        const contextMenuRef = useRef("contextMenu");
+        useEffect(() => {
+            if (this.state.contextMenu) contextMenuRef.el?.querySelector("button")?.focus();
+        }, () => [this.state.contextMenu]);
+        useExternalListener(window, "pointerdown", ev => {
+            if (this.state.contextMenu && !ev.target.closest?.(".steg-mail-context-menu")) this.closeContextMenu();
+        });
+        useExternalListener(window, "keydown", ev => {
+            if (ev.key === "Escape" && this.state.contextMenu) {
+                ev.preventDefault(); this.closeContextMenu(true);
+            }
+        });
+        useExternalListener(window, "resize", () => this.closeContextMenu());
         this.dateFormatter = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
         this.detailVersion = 0;
         onWillStart(async () => {
@@ -118,6 +134,8 @@ export class StegMailClient extends Component {
         this.state.detail = null;
         this.state.detailError = "";
         this.state.detailBusy = false;
+        this.state.expandedBodies = {};
+        this.closeContextMenu();
     }
 
     async choose(mode, accountId = false, folderId = false) {
@@ -142,6 +160,8 @@ export class StegMailClient extends Component {
     async loadList(remote = false) {
         this.state.selectedRows = [];
         this.state.localIds = [];
+        this.selectionAnchor = false;
+        this.closeContextMenu();
         const version = ++this.listVersion;
         this.state.listBusy = true;
         this.state.listError = "";
@@ -233,6 +253,8 @@ export class StegMailClient extends Component {
     }
     get canBulk() { return this.state.accounts.some(a => a.can_write_imap); }
     async toggleSelection() {
+        this.closeContextMenu();
+        this.selectionAnchor = false;
         if (this.state.bulkMode) {
             this.state.bulkMode = false;
             this.state.selectedRows = [];
@@ -253,6 +275,7 @@ export class StegMailClient extends Component {
         }
     }
     selectRow(id, checked) {
+        this.selectionAnchor = id;
         if (!this.bulkSelectableRows.some(row => row.id === id)) return;
         this.state.selectedRows = checked ? [...new Set([...this.state.selectedRows,id])].slice(0,100)
             : this.state.selectedRows.filter(x => x !== id);
@@ -281,32 +304,166 @@ export class StegMailClient extends Component {
     }
 
     async openMessage(id, force = false) {
+        this.closeContextMenu();
         const version = ++this.detailVersion;
+        const keepThread = this.state.detail?.conversation.some(part => part.id === id);
+        if (!keepThread) {
+            this.state.detail = null;
+            this.state.expandedBodies = {};
+        }
         this.state.selectedId = id;
-        this.state.detail = null;
         this.state.detailError = "";
         this.state.detailBusy = true;
         this.state.mobile = "detail";
         try {
             const result = await this.orm.call(MODEL, "mailbox_message", [id, force]);
-            if (version !== this.detailVersion) {
-                return;
+            if (version !== this.detailVersion) return;
+            const validIds = new Set(result.conversation.map(part => part.id));
+            const expanded = {};
+            if (keepThread) {
+                for (const [key, body] of Object.entries(this.state.expandedBodies)) {
+                    if (validIds.has(Number(key))) expanded[key] = body;
+                }
             }
+            // Keep only the bodies opened during this reader session. Metadata
+            // and attachments in the sidebar always belong to the active mail.
+            expanded[result.id] = {
+                body_html: result.body_html, body_text: result.body_text,
+                body_loaded: result.body_loaded, body_error: result.body_error,
+                cc: result.cc, reply_to: result.reply_to,
+            };
+            this.state.expandedBodies = expanded;
             this.state.detail = result;
             this.state.selectedId = result.id;
             // Exact-content reconciliation may have merged this location into an old record.
-            if (result.id !== id && !this.state.remote) {
-                await this.loadList();
-            }
+            if (result.id !== id && !this.state.remote) await this.loadList();
         } catch (error) {
             if (version === this.detailVersion) {
                 this.state.detailError = this._error(error);
+                this.state.selectedId = this.state.detail?.id || false;
             }
         } finally {
-            if (version === this.detailVersion) {
-                this.state.detailBusy = false;
-            }
+            if (version === this.detailVersion) this.state.detailBusy = false;
         }
+    }
+
+    get readerParts() {
+        return this.state.detail?.conversation || [];
+    }
+
+    get readerSubject() {
+        return this.readerParts[0]?.subject || this.state.detail?.subject || "";
+    }
+
+    partBody(part) {
+        if (!this.state.expandedBodies[part.id]) return null;
+        return part.id === this.state.detail?.id ? this.state.detail : this.state.expandedBodies[part.id];
+    }
+
+    toggleThreadPart(part) {
+        if (this.state.detailBusy) return;
+        if (this.partBody(part)) {
+            delete this.state.expandedBodies[part.id];
+        } else {
+            return this.openMessage(part.id);
+        }
+    }
+
+    safeMessageBody(body) {
+        return markup(body?.body_html || "");
+    }
+
+    toggleContextPanel() {
+        const visible = this.state.contextOpen ?? !window.matchMedia("(max-width: 1200px)").matches;
+        this.state.contextOpen = !visible;
+    }
+
+    get activeSelection() {
+        return this.state.bulkMode ? this.state.selectedRows : this.state.localIds;
+    }
+
+    rowClick(ev, row) {
+        if (ev.ctrlKey || ev.metaKey || ev.shiftKey) {
+            const selectable = this.state.bulkMode ? this.bulkSelectableRows : this.localSelectableRows;
+            if (!selectable.some(item => item.id === row.id)) return;
+            if (!this.state.bulkMode) this.state.localSelect = true;
+            const current = this.activeSelection;
+            let ids;
+            if (ev.shiftKey && this.selectionAnchor) {
+                const start = this.state.rows.findIndex(item => item.id === this.selectionAnchor);
+                const end = this.state.rows.findIndex(item => item.id === row.id);
+                const range = start < 0 ? [row.id] : this.state.rows.slice(Math.min(start,end), Math.max(start,end)+1).map(item => item.id);
+                ids = [...new Set([...current, ...range.filter(id => selectable.some(item => item.id === id))])];
+            } else {
+                ids = current.includes(row.id) ? current.filter(id => id !== row.id) : [...current, row.id];
+                this.selectionAnchor = row.id;
+            }
+            if (this.state.bulkMode) this.state.selectedRows = ids.slice(0,100);
+            else this.state.localIds = ids.slice(0,100);
+            return;
+        }
+        this.selectionAnchor = row.id;
+        return this.openMessage(row.id);
+    }
+
+    openContextMenu(ev, row) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        const selected = this.activeSelection;
+        const ids = selected.includes(row.id) ? [...selected] : [row.id];
+        const rows = this.state.rows.filter(item => ids.includes(item.id));
+        if (!rows.length) return;
+        this.contextMenuFocus = ev.currentTarget.querySelector?.(".steg-mail-message-row") || ev.currentTarget;
+        const rect = ev.currentTarget.getBoundingClientRect();
+        // Keyboard invocation and the explicit ellipsis use the row anchor.
+        const x = ev.clientX || rect.right;
+        const y = ev.clientY || rect.top;
+        this.state.contextMenu = {
+            ids: rows.map(item => item.id),
+            x: Math.max(8, Math.min(x, window.innerWidth - 250)),
+            y: Math.max(8, Math.min(y, window.innerHeight - 448)),
+            source: this.state.folderId || false,
+        };
+    }
+
+    closeContextMenu(restoreFocus = false) {
+        if (restoreFocus) this.contextMenuFocus?.focus();
+        this.state.contextMenu = null;
+        this.contextMenuFocus = null;
+    }
+
+    get contextRows() {
+        const ids = this.state.contextMenu?.ids || [];
+        return this.state.rows.filter(row => ids.includes(row.id));
+    }
+
+    get contextAccount() {
+        const rows = this.contextRows;
+        return rows.length && rows.every(row => row.account_id === rows[0].account_id)
+            ? this.state.accounts.find(account => account.id === rows[0].account_id) : null;
+    }
+
+    get contextCanRemote() { return false; }
+
+    get contextCanClassify() {
+        return this.contextRows.length > 0 && this.contextRows.every(row =>
+            this.state.accounts.some(account => account.id === row.account_id && account.can_classify));
+    }
+
+    contextClassify() {
+        const rows = this.contextRows;
+        this.closeContextMenu();
+        return this.classifyRows(rows);
+    }
+
+    async contextQuickClassify(state = null, responsible = null) {
+        if (!this.contextCanClassify) return;
+        const ids = this.contextRows.map(row => row.id);
+        this.closeContextMenu();
+        try {
+            await this.orm.call(MODEL, "mailbox_classify", [ids, [], [], state, responsible]);
+            await this.refreshCollaboration();
+        } catch (error) { this.notification.add(this._error(error), {type: "warning"}); }
     }
 
     showFolders() {
@@ -336,8 +493,9 @@ export class StegMailClient extends Component {
     get detailAccount(){return this.state.accounts.find(a=>a.id===this.state.detail?.account_id);}
     get canLocalClassify(){return this.state.accounts.some(a=>a.can_classify);}
     get localSelectableRows(){return this.state.rows.filter(r=>this.state.accounts.some(a=>a.id===r.account_id&&a.can_classify));}
-    toggleLocalSelect(){this.state.localSelect=!this.state.localSelect;this.state.localIds=[];}
+    toggleLocalSelect(){this.closeContextMenu();this.state.localSelect=!this.state.localSelect;this.state.localIds=[];this.selectionAnchor=false;}
     selectLocal(id,checked){
+        this.selectionAnchor=id;
         if(!this.localSelectableRows.some(r=>r.id===id))return;
         this.state.localIds=checked?[...new Set([...this.state.localIds,id])].slice(0,100):this.state.localIds.filter(x=>x!==id);
     }
@@ -355,6 +513,11 @@ export class StegMailClient extends Component {
         const ids=bulk?[...this.state.localIds]:[this.state.detail?.id].filter(Boolean);
         if(!ids.length)return;
         const chosen=bulk?this.state.rows.filter(r=>ids.includes(r.id)):[this.state.detail];
+        return this.classifyRows(chosen);
+    }
+    classifyRows(chosen){
+        if(!chosen.length)return;
+        const ids=chosen.map(row=>row.id);
         const accounts=new Set(chosen.map(r=>r.account_id));
         if(accounts.size!==1){this.notification.add(_t("Select conversations from one mailbox."),{type:"warning"});return;}
         const account=this.state.accounts.find(a=>a.id===chosen[0].account_id);
@@ -414,12 +577,6 @@ export class StegMailClient extends Component {
             unread: _t("Unread"), flagged: _t("Starred"),
         };
         return titles[this.state.mode] || _t("Mail");
-    }
-
-    get safeBody() {
-        // The server constructs HTML using a strict allowlist with zero attributes;
-        // it does not return the original HTML. Plain text is always escaped.
-        return markup(this.state.detail?.body_html || "");
     }
 
     initials(value) {

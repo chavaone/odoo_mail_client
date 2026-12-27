@@ -1,0 +1,56 @@
+# STEG Mail frontend strings.
+msgid ""
+msgstr ""
+"Language: gl\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+#. module: steg_mail_send
+#: code:addons/steg_mail_send/static/src/mail_management.xml:0
+msgid "IMAP actions"
+msgstr "Accións IMAP"
+
+#. module: steg_mail_send
+#: code:addons/steg_mail_send/static/src/mail_management.xml:0
+msgid "One visible message per conversation. Use Messages to select individual emails."
+msgstr "Unha mensaxe visible por conversa. Usa Mensaxes para seleccionar correos individuais."
+
+#. module: steg_mail_send
+#: code:addons/steg_mail_send/static/src/mail_management.xml:0
+msgid "Mark read"
+msgstr "Marcar como lida"
+
+#. module: steg_mail_send
+#: code:addons/steg_mail_send/static/src/mail_management.xml:0
+msgid "Mark unread"
+msgstr "Marcar como non lida"
+
+#. module: steg_mail_send
+#: code:addons/steg_mail_send/static/src/mail_management.xml:0
+msgid "Star"
+msgstr "Destacar"
+
+#. module: steg_mail_send
+#: code:addons/steg_mail_send/static/src/mail_management.xml:0
+msgid "Remove star"
+msgstr "Quitar estrela"
+
+#. module: steg_mail_send
+#: code:addons/steg_mail_send/static/src/mail_management.xml:0
+msgid "Move to folder"
+msgstr "Mover a cartafol"
+
+#. module: steg_mail_send
+#: code:addons/steg_mail_send/static/src/mail_management.xml:0
+msgid "Destination"
+msgstr "Destino"
+
+#. module: steg_mail_send
+#: code:addons/steg_mail_send/static/src/mail_management.xml:0
+msgid "Archive"
+msgstr "Arquivar"
+
+#. module: steg_mail_send
+#: code:addons/steg_mail_send/static/src/mail_management.xml:0
+msgid "Move to Trash"
+msgstr "Mover á papeleira"

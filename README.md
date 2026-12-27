@@ -1,10 +1,42 @@
 # STEG Mail / Odoo Mail Client
 
-Cliente de correo para **Odoo 18 Community — v0.7.4 (18.0.0.7.4)**. Licencia AGPL-3.0.
+Cliente de correo para **Odoo 18 Community — v0.7.5 (18.0.0.7.5)**. Licencia AGPL-3.0.
 
 Proyecto en fase de pruebas, destinado a instalaciones desde cero. No contiene
 migraciones de versiones de desarrollo anteriores. Consulte [ROADMAP.md](ROADMAP.md)
 para el historial del proyecto.
+
+## Novedades de la v0.7.5
+
+- Lector de cuatro columnas en pantallas amplias: buzones, lista, conversación y
+  panel contextual (contactos, documentos Odoo, adjuntos y notas internas).
+  El panel se puede cerrar; en pantallas estrechas se abre bajo demanda.
+- Una fila por conversación en las vistas locales agrupadas, con el total
+  de mensajes canónicos indexados del mismo buzón, incluso si algunos están
+  en otra carpeta o son del historial local. El filtro sigue determinando qué
+  conversación aparece y qué mensaje representa la fila. Los mensajes se
+  ordenan cronológicamente y se despliegan dentro del lector bajo demanda;
+  los detalles y botones de respuesta corresponden al mensaje activo.
+- Menú contextual por clic secundario (también mediante el botón de tres
+  puntos de cada fila). Ctrl/Cmd+clic selecciona filas; Mayús+clic selecciona
+  un rango. Clic secundario en una fila seleccionada actúa sobre ese lote;
+  fuera de él actúa solo sobre la fila pulsada. Las etiquetas, responsables,
+  estados y notas son de conversación y no alteran el correo remoto.
+- Si está instalado `steg_mail_send` y la escritura IMAP está habilitada,
+  el menú ofrece leído/no leído, estrella, mover, archivar y papelera.
+  En vista agrupada esas operaciones afectan **solo al mensaje visible de
+  cada fila**, no a los miembros ocultos del hilo; cambiar a Mensajes para
+  elegir mensajes concretos o usar las acciones de ubicación del panel
+  contextual. Se conserva la cola segura de IMAP, la comprobación de permisos
+  y ubicación única y la confirmación de los movimientos.
+- La agrupación utiliza Message-ID, In-Reply-To y References, dentro de cada
+  cuenta, nunca una coincidencia de asunto. Solo incluye correo ya indexado;
+  la búsqueda remota explícita continúa mostrando mensajes individuales.
+  El lector conserva el límite de 100 mensajes recientes y el seleccionado.
+
+Desde v0.7.4, esta revisión no introduce campos ni cambios de esquema.
+Actualizar todos los addons STEG Mail instalados y recargar los assets
+del navegador en una instancia de pruebas antes de desplegar.
 
 ## Módulos
 

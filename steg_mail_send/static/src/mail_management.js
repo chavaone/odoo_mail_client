@@ -89,25 +89,49 @@ patch(StegMailClient.prototype, {
             onChanged: () => this.refresh()});
     },
     openBulkHistory() { this.manageDialog.add(BulkStatus,{onRefresh:()=>this.refresh()}); },
+    get contextCanRemote() {
+        return !this.bulk.busy && this.contextRows.length > 0 && this.contextRows.every(row =>
+            row.available && this.state.accounts.some(account => account.id === row.account_id && account.can_write_imap));
+    },
+    get contextMoveFolders() {
+        return (this.contextAccount?.folders || []).filter(folder =>
+            folder.selectable && folder.id !== this.state.contextMenu?.source);
+    },
+    contextImap(operation, destination = 0) {
+        if (!this.contextCanRemote) return;
+        if (operation === "move" && !this.contextMoveFolders.some(f => f.id === destination)) return;
+        const ids = this.contextRows.map(row => row.id);
+        const source = this.state.contextMenu.source;
+        this.closeContextMenu();
+        return this.queueImap(ids, operation, destination, source, true);
+    },
     confirmBulk() {
         if (!this.state.selectedRows.length || this.bulk.busy) return;
-        const ids=[...this.state.selectedRows], source=this.state.folderId || false;
-        const op=this.bulk.operation;
+        const op = this.bulk.operation;
+        if (op === "move" && !this.bulkDestinations.some(f=>f.id===this.bulk.destination)) return;
+        return this.queueImap([...this.state.selectedRows], op, this.bulk.destination, this.state.folderId || false);
+    },
+    queueImap(ids, operation, destination, source, fromContext = false) {
         const choices={read:["Seen",true],unread:["Seen",false],star:["Flagged",true],unstar:["Flagged",false],
-            move:["MOVE",this.bulk.destination],archive:["archive",false],trash:["trash",false]};
-        const choice=choices[op];
-        if (!choice || (op==="move" && !this.bulkDestinations.some(f=>f.id===choice[1]))) return;
+            move:["MOVE",destination],archive:["archive",false],trash:["trash",false]};
+        const choice=choices[operation];
+        if (!choice || !ids.length || this.bulk.busy) return;
         const perform=async () => {
+            if (this.bulk.busy) return;
             this.bulk.busy=true; this.bulk.error="";
             try {
                 const result=await this.orm.call(MODEL,"mailbox_bulk_enqueue",[ids,choice[0],choice[1],source]);
                 this.state.selectedRows=[];
+                this.state.localIds=[];
                 this.manageDialog.add(BulkStatus,{batch:result.batch,skipped:result.skipped,onRefresh:()=>this.refresh()});
-            } catch(e) {this.bulk.error=errorText(e);}
+            } catch(e) {
+                this.bulk.error=errorText(e);
+                if (fromContext) this.notification.add(this.bulk.error,{type:"warning"});
+            }
             finally {this.bulk.busy=false;}
         };
-        if (["move","archive","trash"].includes(op)) {
+        if (["move","archive","trash"].includes(operation)) {
             this.manageDialog.add(ConfirmationDialog,{body:_t("Queue a move for %s selected messages? Only one unambiguous remote location per message is changed. Nothing is permanently deleted.",ids.length),confirm:perform});
-        } else perform();
+        } else return perform();
     },
 });

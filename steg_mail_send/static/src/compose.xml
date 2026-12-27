@@ -125,13 +125,13 @@
             <div t-if="!sendAccounts.length" class="steg-mail-readonly"><i class="fa fa-lock"/> SMTP unavailable</div>
         </xpath>
         <xpath expr="//span[hasclass('steg-mail-toolbar-spacer')]" position="before">
-            <t t-if="state.detail?.can_send">
+            <t t-if="state.detail?.can_send and !state.detailBusy">
                 <button class="steg-mail-icon-button" title="Reply" t-on-click="() => this.openComposer('reply')"><i class="fa fa-reply"/></button>
                 <button class="steg-mail-icon-button" title="Reply all" t-on-click="() => this.openComposer('reply_all')"><i class="fa fa-reply-all"/></button>
                 <button class="steg-mail-icon-button" title="Forward" t-on-click="() => this.openComposer('forward')"><i class="fa fa-share"/></button>
             </t>
         </xpath>
-        <xpath expr="//div[hasclass('steg-mail-folder-chips')]" position="before">
+        <xpath expr="//div[hasclass('steg-mail-context-related')]" position="inside">
             <div t-if="state.detail.origin === 'client'" class="small text-muted mb-2">Sent from mail client</div>
             <div t-if="state.detail.origin === 'chatter'" class="small text-muted mb-2">Sent from Odoo chatter · local history copy</div>
             <div t-if="state.detail.can_write_imap and state.detail.locations.length" class="border rounded p-2 mb-2">

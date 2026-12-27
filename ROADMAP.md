@@ -98,3 +98,10 @@ La v0.6 amplía la productividad y sincronización sin alterar el principio de u
 ## V0.7.4 (18.0.0.7.4): corrección de carga del buzón OWL
 - Definir la clase del indicador de estado como clase estática, manteniendo su estado dinámico; la herencia de gestión de carpetas vuelve a localizar el elemento antes del renderizado.
 - Pruebas sobre los XPath de las extensiones locales y su aplicación combinada, no solo sobre sintaxis XML.
+
+
+## V0.7.5 (18.0.0.7.5): lector y clasificación contextual
+- Cuatro columnas, panel contextual plegable, contactos/documentos/adjuntos/notas fuera del cuerpo.
+- Conversaciones cronológicas con despliegue bajo demanda y total de mensajes indexados del hilo en cada fila agrupada.
+- Clic secundario, selección de rango y múltiple, estados y responsables rápidos; etiquetas y operaciones IMAP seguras mediante las RPC existentes.
+- Regresión del contrato del contador, acceso por buzón y XPath de addons opcionales. Validación con Odoo 18 real pendiente.

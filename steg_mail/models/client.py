@@ -206,10 +206,10 @@ class MailClient(models.Model):
     @api.model
     def _client_grouped_rows(self, domain, offset, folder_id=False):
         # Query 1: the page of conversation keys and latest visible dates.
-        groups = self._read_group(domain, ["thread_id"], ["message_date:max", "id:count", "id:max"],
-                                  offset=offset, limit=PAGE_SIZE + 1,
-                                  order="message_date:max DESC, id:max DESC")
-        page = groups[:PAGE_SIZE]
+        groups_page = self._read_group(domain, ["thread_id"], ["message_date:max", "id:count", "id:max"],
+                                       offset=offset, limit=PAGE_SIZE + 1,
+                                       order="message_date:max DESC, id:max DESC")
+        page = groups_page[:PAGE_SIZE]
         if not page:
             return [], False
         # Query 2: choose the maximum ID *at the maximum matching date* for
@@ -223,9 +223,44 @@ class MailClient(models.Model):
         ids = {thread.id or False: rid for thread, rid in winners}
         ordered = [ids[key] for thread, _date, _count, _id in page
                    for key in [thread.id or False] if key in ids]
-        counts = {ids[key]: count for thread, _date, count, _id in page
+        # A folder/search determines which conversations appear and which
+        # message represents each one, not the size of the conversation.
+        # Count all canonical indexed messages (including sent/local history)
+        # in those account-scoped threads, just as the reader does.
+        thread_ids = [thread.id for thread, *_ in page if thread]
+        representatives = self.browse(ordered)
+        full_groups = self._read_group([
+            ("account_id", "in", representatives.mapped("account_id").ids),
+            ("thread_id", "in", thread_ids), ("merged_into_id", "=", False),
+        ], ["thread_id"], ["id:count"])
+        totals = {thread.id: count for thread, count in full_groups}
+        counts = {ids[key]: totals.get(key, count) for thread, _date, count, _id in page
                   for key in [thread.id or False] if key in ids}
-        return self.browse(ordered)._client_rows(counts, folder_id=folder_id), len(groups) > PAGE_SIZE
+        rows = representatives._client_rows(counts, folder_id=folder_id)
+
+        # A conversation remains unread/starred if any matching message is.
+        # In a physical folder use the flags of that folder only.
+        matching_domain = expression.AND([domain, [("thread_id", "in", thread_ids)]])
+        flags = {}
+        if folder_id:
+            matching = self.search(matching_domain)
+            matching.fetch(["thread_id"])
+            by_message = {msg.id: msg.thread_id.id for msg in matching}
+            groups = self.env["steg.mail.message.location"]._read_group([
+                ("message_id", "in", matching.ids), ("folder_id", "=", folder_id),
+                ("remote_present", "=", True), ("is_deleted", "=", False),
+            ], ["message_id", "is_seen", "is_flagged"], ["id:count"])
+            flag_groups = [(by_message[msg.id], seen, starred) for msg, seen, starred, _ in groups]
+        else:
+            groups = self._read_group(matching_domain, ["thread_id", "is_read", "is_flagged"], ["id:count"])
+            flag_groups = [(thread.id, seen, starred) for thread, seen, starred, _ in groups]
+        for thread_id, seen, starred in flag_groups:
+            prior = flags.get(thread_id, (True, False))
+            flags[thread_id] = (prior[0] and bool(seen), prior[1] or bool(starred))
+        for row in rows:
+            if row["thread_id"] in flags:
+                row["read"], row["flagged"] = flags[row["thread_id"]]
+        return rows, len(groups_page) > PAGE_SIZE
 
     @api.model
     def mailbox_list(self, mode="inbox", account_id=False, folder_id=False, query="", offset=0, grouped=True, advanced=None):
@@ -284,14 +319,19 @@ class MailClient(models.Model):
                 error = str(exc)
         message.check_access("read")
         if message.thread_id:
-            conversation = self.search([("thread_id", "=", message.thread_id.id), ("merged_into_id", "=", False)],
-                                       order="message_date desc, id desc", limit=101)
+            thread_domain = [
+                ("account_id", "=", message.account_id.id),
+                ("thread_id", "=", message.thread_id.id), ("merged_into_id", "=", False)]
+            conversation = self.search(thread_domain, order="message_date desc, id desc", limit=101)
+            thread_count = self.search_count(thread_domain) if len(conversation) > 100 else len(conversation)
         else:
             conversation = message
+            thread_count = 1
         items = conversation[:100]._client_rows()
         if message.id not in {m["id"] for m in items}:
             items.append(message._client_row())
-        return dict(message._client_row(), cc=message.email_cc or "", reply_to=message.reply_to or "",
+        items.sort(key=lambda item: (item["date"] or "", item["id"]))
+        return dict(message._client_row(thread_count), cc=message.email_cc or "", reply_to=message.reply_to or "",
                     body_text=message.preview_text or "", body_html=inert_html(message.preview_html or ""),
                     body_loaded=bool(message.preview_cached_at), body_error=error,
                     cached_at=fields.Datetime.to_string(message.preview_cached_at) if message.preview_cached_at else False,

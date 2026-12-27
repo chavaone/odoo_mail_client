@@ -1,7 +1,7 @@
 {
     "name": "STEG Mail - Send and Synchronize",
     "summary": "SMTP, drafts, replies, IMAP flags and moves, bidirectional sent-message history",
-    "version": "18.0.0.7.4",
+    "version": "18.0.0.7.5",
     "author": "STEG",
     "license": "AGPL-3",
     "category": "Productivity",

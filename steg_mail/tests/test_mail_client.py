@@ -98,7 +98,7 @@ class TestMailClient(EncryptedMailCase):
         self.assertEqual(groups[0]["thread_count"], 2)
         groups = rpc.mailbox_list(query="Re:", grouped=True)["rows"]
         self.assertEqual([row["id"] for row in groups], [self.reply.id])
-        self.assertEqual(groups[0]["thread_count"], 1)
+        self.assertEqual(groups[0]["thread_count"], 2)
 
     def test_selected_folder_uses_its_own_flags(self):
         rpc = self.env["steg.mail.message"].with_user(self.reader)
@@ -115,3 +115,35 @@ class TestMailClient(EncryptedMailCase):
         parent_row = next(row for row in inbox if row["id"] == self.parent.id)
         self.assertFalse(parent_row["read"])
         self.assertFalse(parent_row["flagged"])
+
+    def test_grouping_counts_messages_in_other_folders_and_keeps_scope(self):
+        rpc = self.env["steg.mail.message"].with_user(self.reader)
+        self.parent.sudo().location_ids.write({"folder_id": self.fc.id})
+        self.reply.sudo().message_date = "2026-03-01 09:00:00"
+        self.parent.sudo().message_date = "2026-02-01 09:00:00"
+        groups = rpc.mailbox_list(mode="folder", folder_id=self.fa.id)["rows"]
+        self.assertEqual([row["id"] for row in groups], [self.reply.id])
+        self.assertEqual(groups[0]["thread_count"], 2)
+        self.reply.sudo().write({"preview_complete": True, "preview_cached_at": "2026-03-01 12:00:00",
+                                 "preview_text": "Latest message"})
+        detail = rpc.mailbox_message(self.reply.id)
+        self.assertEqual([row["id"] for row in detail["conversation"]], [self.parent.id, self.reply.id])
+        self.assertEqual(detail["body_text"], "Latest message")
+        self.assertEqual(detail["thread_count"], 2)
+        self.assertNotIn(self.secret.id, [row["id"] for row in detail["conversation"]])
+
+    def test_grouped_flags_use_all_matching_messages_and_folder_scope(self):
+        rpc = self.env["steg.mail.message"].with_user(self.reader)
+        self.reply.sudo().message_date = "2026-03-01 09:00:00"
+        self.parent.sudo().message_date = "2026-02-01 09:00:00"
+        self.reply.sudo().location_ids.write({"is_seen": True, "is_flagged": False})
+        self.parent.sudo().location_ids.write({"is_seen": False, "is_flagged": True})
+        row = rpc.mailbox_list(mode="folder", folder_id=self.fa.id)["rows"][0]
+        self.assertEqual(row["id"], self.reply.id)
+        self.assertFalse(row["read"])
+        self.assertTrue(row["flagged"])
+        self.parent.sudo().location_ids.write({"folder_id": self.fc.id})
+        row = rpc.mailbox_list(mode="folder", folder_id=self.fa.id)["rows"][0]
+        self.assertEqual(row["thread_count"], 2)
+        self.assertTrue(row["read"])
+        self.assertFalse(row["flagged"])

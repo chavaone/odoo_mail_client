@@ -121,3 +121,16 @@ class TestOWLTemplates(TestCase):
         self.assertEqual(len(buttons), 1)
         self.assertEqual(buttons[0].getnext().get("class"), "steg-mail-status-dot")
         self.assertEqual(buttons[0].getnext().get("t-att-class"), "account.status")
+        # v0.7.5: optional contact and document sections must live in the
+        # fourth panel, never in the central message body. The send module
+        # extends that same context area and the list context menu.
+        context = xpath(mailbox, "//aside[hasclass('steg-mail-details-panel')]")[0]
+        self.assertEqual(len(xpath(context, ".//NotePanel")), 1)
+        self.assertEqual(len(xpath(context, ".//section[@t-if='state.detail.partner_context']")), 1)
+        self.assertEqual(len(xpath(context, ".//section[@t-if='state.detail.document_context']")), 1)
+        self.assertEqual(len(xpath(context, ".//div[@t-if='state.detail.can_write_imap and state.detail.locations.length']")), 1)
+        reader = xpath(mailbox, "//section[hasclass('steg-mail-detail')]")[0]
+        self.assertFalse(xpath(reader, ".//NotePanel"))
+        self.assertFalse(xpath(reader, ".//section[hasclass('steg-mail-attachments')]"))
+        self.assertEqual(len(xpath(reader, ".//section[@t-foreach='readerParts']")), 1)
+        self.assertEqual(len(xpath(mailbox, "//div[hasclass('steg-mail-context-imap')]/t[@t-if='contextCanRemote']")), 1)

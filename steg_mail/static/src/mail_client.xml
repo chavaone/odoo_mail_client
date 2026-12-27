@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <templates xml:space="preserve">
     <t t-name="steg_mail.MailClient">
-        <div t-att-class="'steg-mail-client steg-mail-mobile-' + state.mobile">
+        <div t-att-class="'steg-mail-client steg-mail-mobile-' + state.mobile + (state.detail ? ' steg-mail-has-detail' : '') + ' steg-mail-context-' + (state.contextOpen === null ? 'auto' : state.contextOpen ? 'open' : 'closed')">
             <aside class="steg-mail-sidebar">
                 <div class="steg-mail-brand">
                     <div class="steg-mail-brand-icon"><i class="fa fa-envelope-o" aria-hidden="true"/></div>
@@ -125,14 +125,15 @@
                     </div>
                     <t t-else="">
                     <t t-foreach="state.rows" t-as="row" t-key="row.id">
-                        <div class="steg-mail-select-row">
+                        <div t-att-class="'steg-mail-select-row ' + ((activeSelection.includes(row.id) or state.contextMenu?.ids.includes(row.id)) ? 'batch-selected' : '')"
+                             t-on-contextmenu="ev=>this.openContextMenu(ev,row)">
                         <input t-if="state.localSelect and !state.bulkMode" type="checkbox" class="form-check-input steg-mail-row-checkbox"
                                t-att-disabled="!localSelectableRows.some(r=>r.id===row.id)" t-att-checked="state.localIds.includes(row.id)" t-on-change="ev=>this.selectLocal(row.id,ev.target.checked)" t-att-aria-label="row.subject"/>
                         <input t-if="state.bulkMode" type="checkbox" class="form-check-input steg-mail-row-checkbox"
                                t-att-disabled="!bulkSelectableRows.some(r => r.id === row.id)" t-att-checked="state.selectedRows.includes(row.id)"
                                t-on-change="ev => this.selectRow(row.id,ev.target.checked)" t-att-aria-label="row.subject"/>
-                        <button t-att-class="'steg-mail-message-row ' + (row.read ? '' : 'unread ') + (state.selectedId === row.id or (state.grouped and state.detail and state.detail.thread_id === row.thread_id) ? 'selected' : '')"
-                                t-on-click="() => this.openMessage(row.id)">
+                        <button t-att-class="'steg-mail-message-row ' + (row.read ? '' : 'unread ') + (state.selectedId === row.id or (state.grouped and state.detail and row.thread_id and state.detail.thread_id === row.thread_id) ? 'selected' : '')"
+                                t-on-click="ev => this.rowClick(ev,row)">
                             <span class="steg-mail-avatar" t-esc="initials(row.from)"/>
                             <div class="steg-mail-row-content">
                                 <div class="steg-mail-row-top">
@@ -143,7 +144,7 @@
                                     <span class="steg-mail-subject" t-esc="row.subject"/>
                                     <i t-if="row.flagged" class="fa fa-star steg-mail-star" title="Starred" aria-hidden="true"/>
                                     <i t-if="row.attachment_count" class="fa fa-paperclip" t-att-title="row.attachment_hint ? 'Attachment metadata (IMAP estimate)' : 'Attachments'" aria-hidden="true"/>
-                                    <span t-if="row.thread_count > 1" class="steg-mail-thread-count" t-esc="row.thread_count"/>
+                                    <span t-if="row.thread_count > 1" class="steg-mail-thread-count" title="Messages in conversation" t-esc="row.thread_count"/>
                                 </div>
                                 <div t-if="row.tags?.length or (row.work_state and row.work_state!=='unclassified') or row.responsible" class="d-flex flex-wrap gap-1 mt-1">
                                     <span t-foreach="row.tags || []" t-as="tag" t-key="tag.id" class="badge text-white" t-att-style="'background:'+tag.color" t-esc="tag.name"/>
@@ -156,6 +157,8 @@
                                 </div>
                             </div>
                         </button>
+                        <button class="steg-mail-icon-button steg-mail-row-menu" title="Message actions" aria-label="Message actions"
+                                t-on-click="ev=>this.openContextMenu(ev,row)"><i class="fa fa-ellipsis-v"/></button>
                         </div>
                     </t>
                     </t>
@@ -165,71 +168,123 @@
             <section class="steg-mail-detail">
                 <header class="steg-mail-detail-toolbar">
                     <button class="steg-mail-icon-button steg-mail-mobile-only" t-on-click="showList" title="Back to messages" aria-label="Back to messages"><i class="fa fa-arrow-left"/></button>
-                    <t t-if="state.detail">
+                    <t t-if="state.detail and !state.detailBusy">
                         <button class="steg-mail-icon-button" t-on-click="() => this.openMessage(state.detail.id, true)"
-                                title="Reload message" aria-label="Reload message" t-att-disabled="state.detailBusy or !state.detail.available"><i class="fa fa-refresh"/></button>
+                                title="Reload message" aria-label="Reload message" t-att-disabled="!state.detail.available"><i class="fa fa-refresh"/></button>
                         <a t-if="state.detail.can_eml" class="steg-mail-icon-button" t-att-href="emlUrl(state.detail.id)" target="_blank" rel="noopener noreferrer" t-att-title="state.detail.origin==='chatter'?'Download generated Odoo EML copy':'Download original EML'"><i class="fa fa-download"/></a>
                         <button class="steg-mail-icon-button" t-on-click="openNativeMessage" title="Open record" aria-label="Open record"><i class="fa fa-external-link"/></button>
                     </t>
                     <span class="steg-mail-toolbar-spacer"/>
                     <span t-if="state.detail" class="steg-mail-mailbox-chip" t-esc="state.detail.account"/>
+                    <button t-if="state.detail" class="steg-mail-icon-button" t-on-click="toggleContextPanel" title="Show or hide message details" aria-label="Show or hide message details"><i class="fa fa-columns"/></button>
                 </header>
                 <div class="steg-mail-detail-scroll">
-                    <div t-if="state.detailBusy" class="steg-mail-empty"><i class="fa fa-spinner fa-spin"/><span>Loading message...</span></div>
-                    <div t-elif="state.detailError" class="steg-mail-alert" role="alert" t-esc="state.detailError"/>
+                    <div t-if="state.detailBusy and !state.detail" class="steg-mail-empty"><i class="fa fa-spinner fa-spin"/><span>Loading message...</span></div>
+                    <div t-elif="!state.detail and state.detailError" class="steg-mail-alert" role="alert" t-esc="state.detailError"/>
                     <div t-elif="!state.detail" class="steg-mail-empty"><i class="fa fa-envelope-o"/><span>Select a message</span></div>
                     <article t-else="" class="steg-mail-message-detail">
-                        <h1 t-esc="state.detail.subject"/>
-                        <div class="steg-mail-detail-header">
-                            <div class="steg-mail-avatar large" t-esc="initials(state.detail.from)"/>
-                            <div class="steg-mail-detail-addresses">
-                                <div class="steg-mail-detail-from"><strong t-esc="state.detail.from"/><time t-esc="formatDate(state.detail.date)"/></div>
-                                <div t-if="state.detail.to"><span class="steg-mail-address-label">To:</span> <t t-esc="state.detail.to"/></div>
-                                <div t-if="state.detail.cc"><span class="steg-mail-address-label">Cc:</span> <t t-esc="state.detail.cc"/></div>
-                                <div t-if="state.detail.reply_to"><span class="steg-mail-address-label">Reply-To:</span> <t t-esc="state.detail.reply_to"/></div>
-                            </div>
+                        <div class="steg-mail-reader-heading">
+                            <h1 t-esc="readerSubject"/>
+                            <span t-if="state.detail.thread_count > 1" class="steg-mail-thread-count" title="Messages in conversation" t-esc="state.detail.thread_count"/>
                         </div>
                         <div class="steg-mail-folder-chips">
                             <span t-foreach="state.detail.folders" t-as="folder" t-key="folder_index" class="steg-mail-chip" t-esc="folder"/>
                             <span t-if="!state.detail.available" class="steg-mail-chip">No remote location</span>
                             <span t-if="state.detail.flagged" class="steg-mail-star"><i class="fa fa-star" aria-hidden="true"/></span>
-                        </div>
-                        <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
                             <span t-foreach="state.detail.tags || []" t-as="tag" t-key="tag.id" class="badge text-white" t-att-style="'background:'+tag.color" t-esc="tag.name"/>
                             <span t-if="state.detail.work_state_label" class="badge text-bg-light" t-esc="state.detail.work_state_label"/>
-                            <span t-if="state.detail.responsible" class="small text-muted" t-esc="state.detail.responsible"/>
-                            <button t-if="detailAccount?.can_classify and state.detail.thread_id" class="btn btn-sm btn-outline-secondary" t-on-click="()=>this.openClassification(false)">Classify conversation</button>
+                            <span t-if="state.detail.responsible" class="small text-muted"><i class="fa fa-user-o"/> <t t-esc="state.detail.responsible"/></span>
+                            <button t-if="detailAccount?.can_classify and state.detail.thread_id" class="btn btn-sm btn-outline-secondary" t-on-click="()=>this.openClassification(false)" t-att-disabled="state.detailBusy"><i class="fa fa-tags"/> Classify conversation</button>
                         </div>
-                        <div t-if="state.detail.body_error" class="steg-mail-alert" role="alert" t-esc="state.detail.body_error"/>
-                        <div t-if="state.detail.body_loaded" class="steg-mail-body">
-                            <div t-if="state.detail.body_html" t-out="safeBody" class="steg-mail-safe-html"/>
-                            <div t-else="" class="steg-mail-plain-body" t-esc="state.detail.body_text or ''"/>
-                        </div>
-                        <div t-else="" class="steg-mail-no-body">Message content is not cached.</div>
-                        <section t-if="state.detail.attachments.length" class="steg-mail-attachments">
-                            <h3>Attachments <span t-esc="state.detail.attachments.length"/></h3>
-                            <div t-foreach="state.detail.attachments" t-as="attachment" t-key="attachment.id" class="steg-mail-attachment">
-                                <i class="fa fa-file-o" aria-hidden="true"/>
-                                <span class="steg-mail-attachment-name"><strong t-esc="attachment.name"/><small t-esc="formatSize(attachment.size)"/></span>
-                                <button t-if="canPreview(attachment)" class="btn btn-outline-secondary btn-sm" t-on-click="()=>this.previewAttachment(attachment)" title="Preview"><i class="fa fa-eye"/></button>
-                                <a class="btn btn-outline-secondary btn-sm" t-att-href="attachmentUrl(attachment.id)" target="_blank" rel="noopener noreferrer" title="Download"><i class="fa fa-download"/></a>
+                        <div t-if="state.detailError" class="steg-mail-alert" role="alert" t-esc="state.detailError"/>
+                        <div t-if="state.detail.conversation_limited" class="steg-mail-no-body">Latest 100 messages and the selected message.</div>
+                        <section t-foreach="readerParts" t-as="part" t-key="part.id" t-att-class="'steg-mail-thread-message ' + (part.id === state.detail.id ? 'active' : '')">
+                            <t t-set="body" t-value="partBody(part)"/>
+                            <div class="steg-mail-thread-header">
+                                <button class="steg-mail-thread-toggle" t-on-click="()=>this.toggleThreadPart(part)" t-att-aria-expanded="!!body" t-att-disabled="state.detailBusy">
+                                    <i t-att-class="body ? 'fa fa-chevron-down' : 'fa fa-chevron-right'" aria-hidden="true"/>
+                                    <span class="steg-mail-avatar" t-esc="initials(part.from)"/>
+                                    <span class="steg-mail-part-info">
+                                        <strong t-esc="part.from or part.account"/>
+                                        <span t-if="!body" t-esc="part.snippet or part.subject"/>
+                                    </span>
+                                    <time t-esc="formatDate(part.date)"/>
+                                    <i t-if="state.detailBusy and state.selectedId === part.id" class="fa fa-spinner fa-spin"/>
+                                    <i t-elif="part.attachment_count" class="fa fa-paperclip" title="Attachments"/>
+                                </button>
+                                <button t-if="part.id !== state.detail.id and body" class="steg-mail-icon-button" title="Select this message for details and actions" aria-label="Select this message for details and actions"
+                                        t-on-click="()=>this.openMessage(part.id)" t-att-disabled="state.detailBusy"><i class="fa fa-info-circle"/></button>
                             </div>
-                        </section>
-                        <NotePanel t-if="state.detail.notes" t-key="state.detail.id" messageId="state.detail.id" initial="state.detail.notes" editable="!!detailAccount?.can_classify"/>
-                        <section t-if="state.detail.conversation.length > 1" class="steg-mail-conversation">
-                            <h3>Conversation <span t-esc="state.detail.conversation.length"/></h3>
-                            <div t-if="state.detail.conversation_limited" class="steg-mail-no-body">Latest 100 messages and the selected message.</div>
-                            <button t-foreach="state.detail.conversation" t-as="part" t-key="part.id"
-                                    t-att-class="'steg-mail-conversation-part ' + (part.id === state.detail.id ? 'selected' : '')"
-                                    t-on-click="() => this.openMessage(part.id)">
-                                <span class="steg-mail-avatar" t-esc="initials(part.from)"/>
-                                <span class="steg-mail-part-info"><strong t-esc="part.from"/><span t-esc="part.subject"/></span>
-                                <small t-esc="formatDate(part.date)"/>
-                            </button>
+                            <div t-if="body" class="steg-mail-thread-content">
+                                <div class="steg-mail-detail-addresses">
+                                    <div t-if="part.subject !== readerSubject" class="fw-semibold" t-esc="part.subject"/>
+                                    <div t-if="part.to"><span class="steg-mail-address-label">To:</span> <t t-esc="part.to"/></div>
+                                    <div t-if="body.cc"><span class="steg-mail-address-label">Cc:</span> <t t-esc="body.cc"/></div>
+                                    <div t-if="body.reply_to"><span class="steg-mail-address-label">Reply-To:</span> <t t-esc="body.reply_to"/></div>
+                                </div>
+                                <div t-if="body.body_error" class="steg-mail-alert" role="alert" t-esc="body.body_error"/>
+                                <div t-if="body.body_loaded" class="steg-mail-body">
+                                    <div t-if="body.body_html" t-out="safeMessageBody(body)" class="steg-mail-safe-html"/>
+                                    <div t-else="" class="steg-mail-plain-body" t-esc="body.body_text or ''"/>
+                                </div>
+                                <div t-else="" class="steg-mail-no-body">Message content is not cached.</div>
+                            </div>
                         </section>
                     </article>
                 </div>
             </section>
+
+            <aside t-if="state.detail and state.contextOpen !== false" class="steg-mail-details-panel">
+                <header class="steg-mail-context-header">
+                    <strong>Message details <i t-if="state.detailBusy" class="fa fa-spinner fa-spin" aria-label="Loading message"/></strong>
+                    <button class="steg-mail-icon-button" title="Hide message details" aria-label="Hide message details" t-on-click="toggleContextPanel"><i class="fa fa-times"/></button>
+                </header>
+                <div class="steg-mail-context-scroll" t-att-inert="state.detailBusy ? true : undefined" t-att-aria-busy="state.detailBusy">
+                    <div class="steg-mail-context-sender">
+                        <div class="steg-mail-avatar large" t-esc="initials(state.detail.from)"/>
+                        <div class="min-w-0"><strong t-esc="state.detail.from"/><div class="small text-muted" t-esc="formatDate(state.detail.date)"/></div>
+                    </div>
+                    <section class="steg-mail-attachments">
+                        <h3>Attachments <span t-esc="state.detail.attachments.length"/></h3>
+                        <div t-if="!state.detail.attachments.length" class="small text-muted">No attachments</div>
+                        <div t-foreach="state.detail.attachments" t-as="attachment" t-key="attachment.id" class="steg-mail-attachment">
+                            <i class="fa fa-file-o" aria-hidden="true"/>
+                            <span class="steg-mail-attachment-name"><strong t-esc="attachment.name"/><small t-esc="formatSize(attachment.size)"/></span>
+                            <button t-if="canPreview(attachment)" class="btn btn-outline-secondary btn-sm" t-on-click="()=>this.previewAttachment(attachment)" title="Preview"><i class="fa fa-eye"/></button>
+                            <a class="btn btn-outline-secondary btn-sm" t-att-href="attachmentUrl(attachment.id)" target="_blank" rel="noopener noreferrer" title="Download"><i class="fa fa-download"/></a>
+                        </div>
+                    </section>
+                    <div class="steg-mail-context-related"/>
+                    <NotePanel t-if="state.detail.notes" t-key="state.detail.thread_id || state.detail.id" messageId="state.detail.id" initial="state.detail.notes" editable="!!detailAccount?.can_classify"/>
+                </div>
+            </aside>
+
+            <div t-if="state.contextMenu" class="steg-mail-context-menu" t-ref="contextMenu"
+                 t-att-style="'left:'+state.contextMenu.x+'px;top:'+state.contextMenu.y+'px'" aria-label="Message actions">
+                <div class="steg-mail-context-menu-heading">
+                    <span><t t-esc="contextRows.length"/> <t t-if="state.grouped and !state.remote">selected conversations</t><t t-else="">selected messages</t></span>
+                    <button class="steg-mail-icon-button" t-on-click="()=>this.closeContextMenu(true)" aria-label="Close"><i class="fa fa-times"/></button>
+                </div>
+                <button t-if="contextCanClassify and contextAccount" class="steg-mail-menu-action" t-on-click="contextClassify"><i class="fa fa-tags"/> Classify / labels</button>
+                <div t-if="contextCanClassify" class="steg-mail-menu-fields">
+                    <label>Change status</label>
+                    <select class="form-select form-select-sm" t-on-change="ev=>ev.target.value and this.contextQuickClassify(ev.target.value)">
+                        <option value="">Select status...</option>
+                        <option t-foreach="state.workStates" t-as="status" t-key="status.id" t-att-value="status.id" t-esc="status.name"/>
+                    </select>
+                    <t t-if="contextAccount">
+                        <label>Assign responsible</label>
+                        <select class="form-select form-select-sm" t-on-change="ev=>ev.target.value and this.contextQuickClassify(null,ev.target.value === 'none' ? false : Number(ev.target.value))">
+                            <option value="">Select responsible...</option>
+                            <option value="none">Unassigned</option>
+                            <option t-foreach="contextAccount.responsibles || []" t-as="user" t-key="user.id" t-att-value="user.id" t-esc="user.name"/>
+                        </select>
+                    </t>
+                    <div t-else="" class="small text-muted">Select one mailbox for labels and responsible.</div>
+                </div>
+                <div class="steg-mail-context-imap"/>
+                <div t-if="!contextCanClassify and !contextCanRemote" class="small text-muted p-2">No editable actions for this selection.</div>
+            </div>
         </div>
     </t>
 </templates>

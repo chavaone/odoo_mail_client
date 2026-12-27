@@ -79,5 +79,24 @@
                 <div t-if="bulk.error" class="small text-warning" t-esc="bulk.error"/>
             </div>
         </xpath>
+        <xpath expr="//div[hasclass('steg-mail-context-imap')]" position="inside">
+            <t t-if="contextCanRemote">
+                <div class="steg-mail-menu-section">IMAP actions</div>
+                <div t-if="state.grouped and !state.remote" class="small text-muted px-2 pb-1">One visible message per conversation. Use Messages to select individual emails.</div>
+                <button class="steg-mail-menu-action" t-on-click="()=>this.contextImap('read')"><i class="fa fa-envelope-open-o"/> Mark read</button>
+                <button class="steg-mail-menu-action" t-on-click="()=>this.contextImap('unread')"><i class="fa fa-envelope-o"/> Mark unread</button>
+                <button class="steg-mail-menu-action" t-on-click="()=>this.contextImap('star')"><i class="fa fa-star"/> Star</button>
+                <button class="steg-mail-menu-action" t-on-click="()=>this.contextImap('unstar')"><i class="fa fa-star-o"/> Remove star</button>
+                <div t-if="contextMoveFolders.length" class="steg-mail-menu-fields">
+                    <label>Move to folder</label>
+                    <select class="form-select form-select-sm" t-on-change="ev=>ev.target.value and this.contextImap('move',Number(ev.target.value))">
+                        <option value="">Destination</option>
+                        <option t-foreach="contextMoveFolders" t-as="folder" t-key="folder.id" t-att-value="folder.id" t-esc="folder.name"/>
+                    </select>
+                </div>
+                <button class="steg-mail-menu-action" t-on-click="()=>this.contextImap('archive')"><i class="fa fa-archive"/> Archive</button>
+                <button class="steg-mail-menu-action" t-on-click="()=>this.contextImap('trash')"><i class="fa fa-trash-o"/> Move to Trash</button>
+            </t>
+        </xpath>
     </t>
 </templates>

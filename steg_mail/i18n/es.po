@@ -256,3 +256,103 @@ msgstr "Correo"
 #: code:addons/steg_mail/static/src/mail_client.js:0
 msgid "Unexpected error. Please try again."
 msgstr "Error inesperado. Inténtalo otra vez."
+
+#. module: steg_mail
+#: code:addons/steg_mail/static/src/mail_client.xml:0
+msgid "Messages in conversation"
+msgstr "Mensajes de la conversación"
+
+#. module: steg_mail
+#: code:addons/steg_mail/static/src/mail_client.xml:0
+msgid "Message actions"
+msgstr "Acciones del mensaje"
+
+#. module: steg_mail
+#: code:addons/steg_mail/static/src/mail_client.xml:0
+msgid "Show or hide message details"
+msgstr "Mostrar u ocultar detalles del mensaje"
+
+#. module: steg_mail
+#: code:addons/steg_mail/static/src/mail_client.xml:0
+msgid "Hide message details"
+msgstr "Ocultar detalles del mensaje"
+
+#. module: steg_mail
+#: code:addons/steg_mail/static/src/mail_client.xml:0
+msgid "Message details"
+msgstr "Detalles del mensaje"
+
+#. module: steg_mail
+#: code:addons/steg_mail/static/src/mail_client.xml:0
+msgid "Loading message"
+msgstr "Cargando mensaje"
+
+#. module: steg_mail
+#: code:addons/steg_mail/static/src/mail_client.xml:0
+msgid "No attachments"
+msgstr "Sin adjuntos"
+
+#. module: steg_mail
+#: code:addons/steg_mail/static/src/mail_client.xml:0
+msgid "Select this message for details and actions"
+msgstr "Seleccionar este mensaje para ver detalles y acciones"
+
+#. module: steg_mail
+#: code:addons/steg_mail/static/src/mail_client.xml:0
+msgid "Classify conversation"
+msgstr "Clasificar conversación"
+
+#. module: steg_mail
+#: code:addons/steg_mail/static/src/mail_client.xml:0
+msgid "selected conversations"
+msgstr "conversaciones seleccionadas"
+
+#. module: steg_mail
+#: code:addons/steg_mail/static/src/mail_client.xml:0
+msgid "selected messages"
+msgstr "mensajes seleccionados"
+
+#. module: steg_mail
+#: code:addons/steg_mail/static/src/mail_client.xml:0
+msgid "Classify / labels"
+msgstr "Clasificar / etiquetas"
+
+#. module: steg_mail
+#: code:addons/steg_mail/static/src/mail_client.xml:0
+msgid "Change status"
+msgstr "Cambiar estado"
+
+#. module: steg_mail
+#: code:addons/steg_mail/static/src/mail_client.xml:0
+msgid "Select status..."
+msgstr "Seleccionar estado..."
+
+#. module: steg_mail
+#: code:addons/steg_mail/static/src/mail_client.xml:0
+msgid "Assign responsible"
+msgstr "Asignar responsable"
+
+#. module: steg_mail
+#: code:addons/steg_mail/static/src/mail_client.xml:0
+msgid "Select responsible..."
+msgstr "Seleccionar responsable..."
+
+#. module: steg_mail
+#: code:addons/steg_mail/static/src/mail_client.xml:0
+msgid "Unassigned"
+msgstr "Sin asignar"
+
+#. module: steg_mail
+#: code:addons/steg_mail/static/src/mail_client.xml:0
+msgid "Select one mailbox for labels and responsible."
+msgstr "Selecciona un único buzón para etiquetas y responsable."
+
+#. module: steg_mail
+#: code:addons/steg_mail/static/src/mail_client.xml:0
+msgid "No editable actions for this selection."
+msgstr "No hay acciones de edición disponibles para esta selección."
+
+#. module: steg_mail
+#: code:addons/steg_mail/static/src/mail_client.xml:0
+msgid "Close"
+msgstr "Cerrar"
