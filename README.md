@@ -1,10 +1,16 @@
 # STEG Mail / Odoo Mail Client
 
-Cliente de correo para **Odoo 18 Community — v0.7.5 (18.0.0.7.5)**. Licencia AGPL-3.0.
+Cliente de correo para **Odoo 18 Community — v0.7.6 (18.0.0.7.6)**. Licencia AGPL-3.0.
 
 Proyecto en fase de pruebas, destinado a instalaciones desde cero. No contiene
 migraciones de versiones de desarrollo anteriores. Consulte [ROADMAP.md](ROADMAP.md)
 para el historial del proyecto.
+
+## Corrección de la v0.7.6
+
+- Compatibilidad SCSS con LibSass de Odoo 18: se sustituyen las llamadas
+  a `min()` con unidades CSS heterogéneas por límites de anchura/altura
+  y una regla responsive equivalentes. Sin cambios en el esquema de datos.
 
 ## Novedades de la v0.7.5
 
@@ -286,7 +292,7 @@ Pruebas de servicios independientes, sin Odoo ni conexión real
 
 ```bash
 python3 -m unittest discover -s tests -v
-node --test tests/test_recipient_utils.mjs
+node --test tests/*.mjs
 ```
 
 La prueba de herencia OWL verifica los selectores XPath contra las plantillas

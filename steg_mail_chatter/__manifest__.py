@@ -1,7 +1,7 @@
 {
     "name": "STEG Mail - Chatter",
     "summary": "Private references between mail messages, conversations and Odoo documents",
-    "version": "18.0.0.7.5",
+    "version": "18.0.0.7.6",
     "author": "STEG",
     "license": "AGPL-3",
     "category": "Productivity",

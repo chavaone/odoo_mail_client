@@ -105,3 +105,7 @@ La v0.6 amplía la productividad y sincronización sin alterar el principio de u
 - Conversaciones cronológicas con despliegue bajo demanda y total de mensajes indexados del hilo en cada fila agrupada.
 - Clic secundario, selección de rango y múltiple, estados y responsables rápidos; etiquetas y operaciones IMAP seguras mediante las RPC existentes.
 - Regresión del contrato del contador, acceso por buzón y XPath de addons opcionales. Validación con Odoo 18 real pendiente.
+
+## V0.7.6 (18.0.0.7.6): corrección de compilación SCSS
+- Evitar las funciones numéricas `min()` de LibSass con argumentos CSS no numéricos o unidades incompatibles en menú contextual y panel lateral responsive.
+- Pruebas de regresión de las declaraciones y compilación del SCSS cuando LibSass está disponible. Sin cambios de esquema.
