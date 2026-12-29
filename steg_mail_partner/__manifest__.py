@@ -1,7 +1,7 @@
 {
     "name": "STEG Mail - Contacts and Affiliation",
     "summary": "Email participants, authorized contact history and configurable affiliation profiles",
-    "version": "18.0.0.8.0",
+    "version": "18.0.0.8.1",
     "author": "STEG",
     "license": "AGPL-3",
     "category": "Productivity",

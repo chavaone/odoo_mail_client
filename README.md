@@ -1,11 +1,35 @@
 # STEG Mail / Odoo Mail Client
 
-Cliente de correo para **Odoo 18 Community — v0.8 (18.0.0.8.0)**. Licencia AGPL-3.0.
+Cliente de correo para **Odoo 18 Community — v0.8.1 (18.0.0.8.1)**. Licencia AGPL-3.0.
 
 Proyecto en fase de pruebas. Incluye una migración de la restricción de trabajos
 de reglas de v0.7 a v0.8; aún no se ha validado una actualización real en Odoo.
 Realizar copia de seguridad y actualizar todos los addons instalados primero
 en una base de pruebas. Consulte [ROADMAP.md](ROADMAP.md) para el historial.
+
+## Novedades de la v0.8.1
+
+- Unión manual de conversaciones del mismo buzón: seleccionar dos o más
+  hilos mediante las casillas y usar **Unir conversaciones** en el menú
+  contextual o en Acciones. Si están en distintas páginas o carpetas,
+  usar **Elegir conversación para unir**, navegar al segundo hilo y
+  pulsar **Unir con la conversación elegida**. Cancelar elimina esa
+  selección temporal.
+- Elegir la conversación principal en el diálogo de confirmación, que
+  muestra asunto, remitente, fecha, estado y responsable. Solo pueden
+  ejecutar la unión editores y gestores con pertenencia explícita al
+  mismo buzón. Si la agrupación cambia mientras el diálogo está abierto,
+  la operación se rechaza; refrescar y volver a seleccionar.
+- Se conserva cada mensaje y ubicación original; se unifican los
+  identificadores conocidos para agrupar respuestas futuras, etiquetas,
+  notas, preferencias y enlaces de conversación. El estado y responsable
+  de la principal prevalecen cuando están establecidos; en caso contrario,
+  se adoptan los valores existentes de los otros hilos en orden de ID.
+  La unión es compartida e irreversible (no hay separación manual), sin
+  escritura IMAP ni ampliación de permisos. Los enlaces de conversación
+  existentes pasan a abarcar el hilo completo.
+- No se añaden campos ni tablas. Actualizar los addons instalados y
+  recargar los assets antes de probar.
 
 ## Novedades de la v0.8 (incluye las mejoras previstas para v0.9)
 

@@ -561,3 +561,66 @@ msgstr "Marcar como lida"
 #: code:addons/steg_mail/static/src/mail_client.xml:0
 msgid "Star"
 msgstr "Destacar"
+
+#. module: steg_mail
+#: code:addons/steg_mail/models/collaboration.py:0
+msgid "Select at least two different conversations."
+msgstr "Selecciona cando menos dúas conversas diferentes."
+
+#. module: steg_mail
+#: code:addons/steg_mail/models/collaboration.py:0
+msgid "Select different conversations and a primary conversation."
+msgstr "Selecciona conversas diferentes e unha conversa principal."
+
+#. module: steg_mail
+#: code:addons/steg_mail/models/collaboration.py:0
+msgid "The conversations have changed. Refresh the list and select them again."
+msgstr "As conversas cambiaron. Actualiza a lista e volve seleccionalas."
+
+#. module: steg_mail
+#: code:addons/steg_mail/models/collaboration.py:0
+#: code:addons/steg_mail/models/thread.py:0
+msgid "Conversations from different accounts cannot be merged."
+msgstr "Non se poden unir conversas de distintas caixas de correo."
+
+#. module: steg_mail
+#: code:addons/steg_mail/static/src/collaboration.js:0
+#: code:addons/steg_mail/static/src/collaboration.xml:0
+#: code:addons/steg_mail/static/src/mail_client.xml:0
+msgid "Merge conversations"
+msgstr "Unir conversas"
+
+#. module: steg_mail
+#: code:addons/steg_mail/static/src/mail_client.xml:0
+msgid "Merge with chosen conversation"
+msgstr "Unir coa conversa escollida"
+
+#. module: steg_mail
+#: code:addons/steg_mail/static/src/mail_client.xml:0
+msgid "Choose conversation to merge"
+msgstr "Escoller conversa para unir"
+
+#. module: steg_mail
+#: code:addons/steg_mail/static/src/mail_client.xml:0
+msgid "Merge with:"
+msgstr "Unir con:"
+
+#. module: steg_mail
+#: code:addons/steg_mail/static/src/mail_client.js:0
+msgid "Conversations merged."
+msgstr "Conversas unidas."
+
+#. module: steg_mail
+#: code:addons/steg_mail/static/src/collaboration.xml:0
+msgid "Choose the primary conversation. All selected threads and their messages will become one conversation, including future replies to known message identifiers."
+msgstr "Escolle a conversa principal. Todos os fíos seleccionados e as súas mensaxes formarán unha soa conversa, incluídas as futuras respostas a identificadores de mensaxes coñecidos."
+
+#. module: steg_mail
+#: code:addons/steg_mail/static/src/collaboration.xml:0
+msgid "Primary conversation"
+msgstr "Conversa principal"
+
+#. module: steg_mail
+#: code:addons/steg_mail/static/src/collaboration.xml:0
+msgid "This is a shared, irreversible local merge. Labels, notes and document links are preserved and existing conversation links will cover the merged thread. The primary conversation's status and responsible user take precedence when set. No email is deleted or moved on the server."
+msgstr "A unión é local, compartida e irreversible. Consérvanse as etiquetas, notas e ligazóns a documentos; as ligazóns de conversa existentes abranguerán o fío unido. O estado e a persoa responsable da conversa principal prevalecen se están definidos. Non se elimina nin se move ningunha mensaxe no servidor."

@@ -68,6 +68,41 @@ export class ClassifyDialog extends Component {
     }
 }
 
+export class MergeThreadsDialog extends Component {
+    static template = "steg_mail.MergeThreadsDialog";
+    static components = {Dialog};
+    static props = {close: Function, account: Object, rows: Array, onMerged: Function};
+    setup() {
+        this.orm = useService("orm");
+        // Default to the oldest thread alias; the user can choose another.
+        const first = [...this.props.rows].sort((a,b) => a.thread_id-b.thread_id)[0];
+        this.state = useState({primary: first.id, busy: false, error: ""});
+    }
+    get title() { return _t("Merge conversations"); }
+    selectPrimary(id) { if (!this.state.busy) this.state.primary = id; }
+    async merge() {
+        if (this.state.busy) return;
+        const target = Number(this.state.primary);
+        if (!this.props.rows.some(row => row.id === target)) return;
+        this.state.busy = true;
+        this.state.error = "";
+        let result;
+        try {
+            result = await this.orm.call(MODEL, "mailbox_merge_threads", [
+                this.props.rows.map(row => [row.id, row.thread_id]), target,
+            ]);
+        } catch (e) {
+            this.state.error = errorText(e);
+            this.state.busy = false;
+            return;
+        }
+        // The merge is committed even if refreshing the UI fails. Do not retry
+        // the merge from the dialog in that case.
+        this.props.close();
+        await this.props.onMerged(result);
+    }
+}
+
 export class NotePanel extends Component {
     static template="steg_mail.NotePanel";
     static props={messageId:Number,initial:Object,editable:Boolean};

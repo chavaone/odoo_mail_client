@@ -6,9 +6,9 @@ import { readFile } from "node:fs/promises";
 // This checks UI state/RPC arguments, not OWL compilation or browser layout.
 const source = await readFile(new URL("../steg_mail/static/src/mail_client.js", import.meta.url), "utf8");
 const plain = source.replace(/^import .*;$/gm, "").replace("export class", "class");
-const Client = new Function("Component", "registry", "NotePanel", "markup", "_t",
+const Client = new Function("Component", "registry", "NotePanel", "markup", "_t", "MergeThreadsDialog",
     plain + "\nreturn StegMailClient;")(
-    class {}, {category: () => ({add() {}})}, class {}, value => value, value => value);
+    class {}, {category: () => ({add() {}})}, class {}, value => value, value => value, class {});
 globalThis.window = {innerWidth: 1400, innerHeight: 900, matchMedia: () => ({matches: false})};
 
 function client() {
@@ -214,4 +214,79 @@ test("message drag is restricted to same editable mailbox and selected source",(
     c.startMessageDrag(dragEvent(),c.state.rows[0]);
     c.folderDrop(dragEvent(),c.state.accounts[0],{id:8,selectable:true});
     assert.deepEqual(args,[[1,3],"move",8,7,true]);
+});
+
+test("merge uses distinct editable threads from one mailbox, not multiple messages in one thread", async () => {
+    const c = client();
+    c.state.rows = [
+        {id: 1, account_id: 1, thread_id: 10, subject: "A"},
+        {id: 2, account_id: 1, thread_id: 10, subject: "Re: A"},
+        {id: 3, account_id: 1, thread_id: 20, subject: "B"},
+        {id: 4, account_id: 2, thread_id: 30, subject: "C"},
+    ];
+    c.state.contextMenu = {ids: [1,2]};
+    assert.equal(c.contextCanMerge, false);
+    c.state.contextMenu = {ids: [1,3,4]};
+    assert.equal(c.contextCanMerge, false);
+    c.state.contextMenu = {ids: [4]};
+    assert.equal(c.contextCanChooseMergeSource, false);
+    c.state.contextMenu = {ids: [1,2,3]};
+    assert.equal(c.contextCanMerge, true);
+    let dialog;
+    c.searchDialog = {add: (_component, props) => dialog = props};
+    c.contextMerge();
+    assert.deepEqual(dialog.rows.map(r => [r.id, r.thread_id]), [[2,10],[3,20]]);
+    assert.equal(c.state.contextMenu, null);
+    c.state.mergeSource = {id: 1};
+    c.state.offset = 30;
+    c.refresh = async () => { c.reloaded = true; };
+    await dialog.onMerged();
+    assert.equal(c.state.mergeSource, null);
+    assert.equal(c.state.offset, 0);
+    assert.equal(c.reloaded, true);
+});
+
+test("a chosen thread can be merged across pages or folders, but not with another mailbox", () => {
+    const c = client();
+    c.state.rows = [{id: 1, account_id: 1, thread_id: 10, subject: "A"}];
+    c.state.contextMenu = {ids: [1]};
+    c.chooseMergeSource();
+    assert.equal(c.state.mergeSource.id, 1);
+    // Simulate selecting a row after navigating to a different folder.
+    c.state.folderId = 99;
+    c.state.rows = [{id: 7, account_id: 1, thread_id: 10}, {id: 8, account_id: 1, thread_id: 20},
+        {id: 9, account_id: 2, thread_id: 30}];
+    c.state.contextMenu = {ids: [7]};
+    assert.equal(c.contextCanMergeSaved, false);
+    c.state.contextMenu = {ids: [9]};
+    assert.equal(c.contextCanMergeSaved, false);
+    c.state.contextMenu = {ids: [8]};
+    assert.equal(c.contextCanMergeSaved, true);
+    let props;
+    c.searchDialog = {add: (_, value) => props = value};
+    c.contextMerge(true);
+    assert.deepEqual(props.rows.map(r => [r.id, r.thread_id]), [[1,10],[8,20]]);
+    c.cancelMergeSource();
+    assert.equal(c.state.mergeSource, null);
+});
+
+test("merge confirmation sends expected thread IDs and chosen principal only once", async () => {
+    const src = (await readFile(new URL("../steg_mail/static/src/collaboration.js", import.meta.url), "utf8"))
+        .replace(/^import .*;$/gm, "").replaceAll("export class", "class");
+    const DialogClass = new Function("Component","Dialog","useService","useState","_t",
+        src+"\nreturn MergeThreadsDialog;")(class {}, class {}, () => ({}), v => v, v => v);
+    const dialog = Object.create(DialogClass.prototype);
+    let req, closed = 0, merged = 0;
+    dialog.props = {rows:[{id:7,thread_id:101},{id:8,thread_id:102}],
+        close:()=>closed++,onMerged:()=>merged++};
+    dialog.setup();
+    assert.equal(dialog.state.primary, 7);
+    dialog.selectPrimary(8);
+    dialog.orm = {call: async (...args) => {req=args;return {thread_id:102};}};
+    await dialog.merge();
+    assert.deepEqual(req, ["steg.mail.message","mailbox_merge_threads", [[[7,101],[8,102]],8]]);
+    assert.equal(closed,1);
+    assert.equal(merged,1);
+    await dialog.merge();
+    assert.equal(closed,1);
 });

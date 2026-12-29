@@ -120,6 +120,11 @@
                         <span><t t-esc="activeSelection.length"/> selected</span>
                         <button class="steg-mail-mode-toggle" t-on-click="openSelectionMenu">Actions <i class="fa fa-caret-down"/></button>
                     </div>
+                    <div t-if="state.mergeSource" class="steg-mail-search-info d-flex align-items-center gap-2" role="status">
+                        <i class="fa fa-link" aria-hidden="true"/>
+                        <span class="flex-grow-1 text-truncate" t-att-title="state.mergeSource.subject">Merge with: <t t-esc="state.mergeSource.subject"/></span>
+                        <button class="btn btn-sm btn-link p-0" t-on-click="cancelMergeSource">Cancel</button>
+                    </div>
                     <div class="steg-mail-search-info d-flex align-items-center gap-2" t-if="state.advanced">
                         <span>Advanced filters · local index</span>
                         <button class="btn btn-sm btn-link p-0" t-on-click="clearSearch">Clear filters</button>
@@ -287,6 +292,9 @@
                     <span><t t-esc="contextRows.length"/> <t t-if="state.grouped and !state.remote">selected conversations</t><t t-else="">selected messages</t></span>
                     <button class="steg-mail-icon-button" t-on-click="()=>this.closeContextMenu(true)" aria-label="Close"><i class="fa fa-times"/></button>
                 </div>
+                <button t-if="contextCanMerge" class="steg-mail-menu-action" t-on-click="()=>this.contextMerge(false)"><i class="fa fa-link"/> Merge conversations</button>
+                <button t-elif="contextCanMergeSaved" class="steg-mail-menu-action" t-on-click="()=>this.contextMerge(true)"><i class="fa fa-link"/> Merge with chosen conversation</button>
+                <button t-elif="contextCanChooseMergeSource" class="steg-mail-menu-action" t-on-click="chooseMergeSource"><i class="fa fa-link"/> Choose conversation to merge</button>
                 <button t-if="contextCanClassify and contextAccount" class="steg-mail-menu-action" t-on-click="contextClassify"><i class="fa fa-tags"/> Classify / labels</button>
                 <div t-if="contextCanClassify" class="steg-mail-menu-fields">
                     <label>Change status</label>

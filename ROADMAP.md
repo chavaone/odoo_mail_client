@@ -126,3 +126,8 @@ La v0.6 amplía la productividad y sincronización sin alterar el principio de u
 - Casillas permanentes y selección común para acciones por lote; configuración personal de la vista.
 - Unificación del panel contextual y arrastre de etiquetas con ámbito de buzón.
 - Incluye la corrección v0.7.7, sin cambios de esquema.
+
+## V0.8.1 (18.0.0.8.1): unión manual de conversaciones
+- Unión de hilos en el mismo buzón desde selección múltiple y menú contextual, incluida selección temporal entre carpetas y páginas.
+- Confirmación con conversación principal, conservación de mensajes, identificadores, notas, etiquetas, preferencias y referencias.
+- Permisos Editor/Manager, bloqueo de cuenta y comprobación de IDs de hilo ante reagrupación concurrente. Sin cambios de esquema ni escritura IMAP.

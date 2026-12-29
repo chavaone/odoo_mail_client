@@ -149,3 +149,15 @@ class TestOWLTemplates(TestCase):
         self.assertTrue(xpath(mailbox, ".//section[hasclass('steg-mail-attachments','steg-mail-info-section')]"))
         self.assertTrue(xpath(templates["steg_mail.NotePanel"], ".//section[hasclass('steg-mail-info-section')]"))
         self.assertIn("steg_mail.MailSettingsDialog", templates)
+
+    def test_merge_actions_are_in_context_menu_and_confirmation_dialog(self):
+        templates, _extensions = read_templates()
+        mailbox = templates["steg_mail.MailClient"]
+        menu = xpath(mailbox, "//div[hasclass('steg-mail-context-menu')]")[0]
+        self.assertEqual(len(xpath(menu, ".//button[@t-if='contextCanMerge']")), 1)
+        self.assertEqual(len(xpath(menu, ".//button[@t-elif='contextCanMergeSaved']")), 1)
+        self.assertEqual(len(xpath(menu, ".//button[@t-elif='contextCanChooseMergeSource']")), 1)
+        self.assertTrue(xpath(mailbox, ".//*[@t-if='state.mergeSource']//button[@t-on-click='cancelMergeSource']"))
+        dialog = templates["steg_mail.MergeThreadsDialog"]
+        self.assertTrue(xpath(dialog, ".//input[@type='radio' and @t-att-checked='state.primary===row.id']"))
+        self.assertTrue(xpath(dialog, ".//button[@t-on-click='merge' and @t-att-disabled='state.busy']"))

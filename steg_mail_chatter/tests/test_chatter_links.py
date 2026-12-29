@@ -56,3 +56,16 @@ class TestChatterLinks(EncryptedMailCase):
         Link.with_user(self.editor).link_mail(self.message.id, "res.partner", self.partner.id)
         self.account.access_ids.filtered(lambda v: v.user_id == self.reader).unlink()
         self.assertFalse(Link.with_user(self.reader).chatter_summary("res.partner", self.partner.id)["visible"])
+
+    def test_manual_merge_preserves_existing_conversation_links(self):
+        Msg = self.env["steg.mail.message"]
+        other = Msg.sudo().create({
+            "account_id": self.account.id, "subject": "Separate thread",
+            "message_id_header": "<separate@example.invalid>"})
+        Link = self.env["steg.mail.document.link"].with_user(self.editor)
+        Link.link_mail(other.id, "res.partner", self.partner.id, "conversation")
+        Msg.with_user(self.editor).mailbox_merge_threads(
+            [[self.message.id, self.message.thread_id.id], [other.id, other.thread_id.id]], self.message.id)
+        rows = Link.with_user(self.reader).chatter_list("res.partner", self.partner.id)["rows"]
+        self.assertEqual({row["id"] for row in rows}, {self.message.id, other.id})
+        self.assertFalse(Link.with_user(self.outside).chatter_summary("res.partner", self.partner.id)["visible"])

@@ -268,6 +268,57 @@ class Collaboration(models.Model):
         return len(threads)
 
     @api.model
+    def mailbox_merge_threads(self, selection, target_message_id):
+        """Join whole conversations in one editable mailbox, never IMAP messages.
+
+        The caller supplies the displayed thread IDs as a concurrency guard:
+        never merge a different conversation if indexing regrouped the rows
+        while the confirmation dialog was open.
+        """
+        if (not isinstance(selection, list) or not 2 <= len(selection) <= 100
+                or type(target_message_id) is not int or target_message_id <= 0):
+            raise UserError(_("Select at least two different conversations."))
+        expected = {}
+        for pair in selection:
+            if (not isinstance(pair, list) or len(pair) != 2
+                    or any(type(value) is not int or value <= 0 for value in pair)
+                    or pair[0] in expected):
+                raise UserError(_("Invalid selection."))
+            expected[pair[0]] = pair[1]
+        if target_message_id not in expected or len(set(expected.values())) != len(expected):
+            raise UserError(_("Select different conversations and a primary conversation."))
+
+        # Resolve all messages under the caller's membership and ACLs before sudo.
+        messages = {mid: self._client_record(mid, editing=True) for mid in expected}
+        accounts = self.browse([msg.id for msg in messages.values()]).mapped("account_id")
+        if len(accounts) != 1:
+            raise UserError(_("Conversations from different accounts cannot be merged."))
+        account = accounts[0]
+        if not account.sudo()._lock():
+            raise UserError(_("Mailbox busy. Try again."))
+
+        # Re-read aliases and permissions after acquiring the same per-account
+        # lock used by synchronization, payload reconciliation and classification.
+        self.browse(list(expected) + [msg.id for msg in messages.values()]).invalidate_recordset(
+            ["thread_id", "merged_into_id", "account_id"])
+        messages = {mid: self._client_record(mid, editing=True) for mid in expected}
+        threads = self.browse([msg.id for msg in messages.values()]).mapped("thread_id")
+        threads.invalidate_recordset(["merged_into_id", "account_id", "tag_ids", "work_state", "responsible_id"])
+        if (len(threads) != len(expected)
+                or any(not msg.thread_id or msg.account_id != account
+                       or msg.thread_id.id != expected[mid] or msg.thread_id.account_id != account
+                       or msg.thread_id.merged_into_id for mid, msg in messages.items())):
+            raise UserError(_("The conversations have changed. Refresh the list and select them again."))
+
+        primary = messages[target_message_id]
+        target = primary.thread_id
+        # Existing canonical merge also migrates identifiers (future replies),
+        # labels, notes, personal preferences, presence and alias references.
+        # It never merges/deletes individual messages or calls the IMAP transport.
+        (threads - target).sorted("id")._merge_into(target)
+        return {"message_id": primary.id, "thread_id": target.id, "merged_threads": len(threads)}
+
+    @api.model
     def mailbox_notes(self, message_id, before=0):
         thread = self._steg_thread(message_id)
         role = self._client_accounts_with_roles()[1].get(thread.account_id.id)

@@ -108,3 +108,86 @@ class TestCollaboration(EncryptedMailCase):
         self.assertTrue(self.reader_rpc.mailbox_message(self.first.id)["muted"])
         rows=self.reader_rpc.mailbox_list(mode="pinned")["rows"]
         self.assertEqual(len(rows),1)
+
+    def test_manual_merge_preserves_all_messages_locations_and_future_replies(self):
+        Message = self.env["steg.mail.message"].sudo()
+        Thread = self.env["steg.mail.thread"].sudo()
+        first_thread, second_thread = self.first.thread_id, self.second.thread_id
+        existing_reply = Message.create({"account_id": self.a.id, "subject": "Re: Other",
+                                         "in_reply_to": "<test-b@example.invalid>"})
+        self.assertEqual(existing_reply.thread_id, second_thread)
+        tag_a = self.manager_rpc.mailbox_tag_save(self.a.id, False, "Afiliacion A", "#047857")
+        tag_b = self.manager_rpc.mailbox_tag_save(self.a.id, False, "Afiliacion B", "#2563eb")
+        self.editor_rpc.mailbox_classify([self.first.id], [tag_a], [], "pending", self.manager.id)
+        self.editor_rpc.mailbox_classify([self.second.id], [tag_b], [], "resolved", self.editor.id)
+        note = self.editor_rpc.mailbox_note_change(self.second.id, False, "Source note")["rows"][0]["id"]
+        self.reader_rpc.mailbox_thread_preference(self.second.id, "pinned", True)
+        self.reader_rpc.mailbox_thread_preference(self.first.id, "muted", True)
+        Folder = self.env["steg.mail.folder"].sudo()
+        inbox = Folder.create({"account_id": self.a.id, "name": "INBOX", "wire_key": "INBOX", "is_inbox": True})
+        archive = Folder.create({"account_id": self.a.id, "name": "Archive", "wire_key": "Archive"})
+        Location = self.env["steg.mail.message.location"].sudo()
+        loc_a = Location.create({"message_id": self.first.id, "folder_id": inbox.id,
+                                 "uidvalidity": "0000000001", "uid": "0000000001", "is_seen": True})
+        loc_b = Location.create({"message_id": self.second.id, "folder_id": archive.id,
+                                 "uidvalidity": "0000000001", "uid": "0000000002", "is_flagged": True})
+        fields_to_check = ["message_id", "folder_id", "uid", "uidvalidity", "is_seen", "is_deleted", "is_flagged", "remote_present"]
+        locations_before = (loc_a | loc_b).read(fields_to_check)
+        # Input order differs from the chosen principal. The source also has a
+        # message not visible in the selected row; the entire thread moves.
+        result = self.editor_rpc.mailbox_merge_threads(
+            [[self.second.id, second_thread.id], [self.first.id, first_thread.id]], self.first.id)
+        self.assertEqual(result, {"message_id": self.first.id, "thread_id": first_thread.id, "merged_threads": 2})
+        self.assertEqual(second_thread.merged_into_id, first_thread)
+        self.assertEqual(set(first_thread.message_ids.ids), {self.first.id, self.second.id, existing_reply.id})
+        self.assertFalse((self.first | self.second | existing_reply).mapped("merged_into_id"))
+        self.assertEqual(set(first_thread.tag_ids.ids), {tag_a, tag_b})
+        self.assertEqual(first_thread.work_state, "pending")
+        self.assertEqual(first_thread.responsible_id, self.manager)
+        self.assertEqual(self.reader_rpc.mailbox_notes(self.first.id)["rows"][0]["id"], note)
+        self.assertEqual((loc_a | loc_b).read(fields_to_check), locations_before)
+        prefs = self.reader_rpc._mail_thread_preferences([first_thread.id])
+        self.assertTrue(prefs[first_thread.id]["pinned"])
+        self.assertTrue(prefs[first_thread.id]["muted"])
+        # Future replies referencing either of the original Message-IDs join
+        # the same conversation, not the old alias.
+        follow_a = Message.create({"account_id": self.a.id, "in_reply_to": "<test-a@example.invalid>"})
+        follow_b = Message.create({"account_id": self.a.id, "references_header": "<test-b@example.invalid>"})
+        self.assertEqual(follow_a.thread_id, first_thread)
+        self.assertEqual(follow_b.thread_id, first_thread)
+        rows = self.reader_rpc.mailbox_list(mode="all", grouped=True)["rows"]
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["thread_id"], first_thread.id)
+        self.assertEqual(rows[0]["thread_count"], 5)
+        self.assertFalse(Thread.search([("id", "=", second_thread.id), ("merged_into_id", "=", False)]))
+
+    def test_manual_merge_rejects_cross_mailbox_read_only_and_stale_selection(self):
+        first_thread, second_thread = self.first.thread_id, self.second.thread_id
+        valid = [[self.first.id, first_thread.id], [self.second.id, second_thread.id]]
+        mixed = [[self.first.id, first_thread.id], [self.secret.id, self.secret.thread_id.id]]
+        with self.assertRaises(AccessError):
+            self.reader_rpc.mailbox_merge_threads(valid, self.first.id)
+        with self.assertRaises(AccessError):
+            self.outside_rpc.mailbox_merge_threads(valid, self.first.id)
+        with self.assertRaises(AccessError):
+            self.editor_rpc.mailbox_merge_threads(mixed, self.first.id)
+        with self.assertRaises(UserError):
+            self.manager_rpc.mailbox_merge_threads(mixed, self.first.id)
+        with self.assertRaises(UserError):
+            self.editor_rpc.mailbox_merge_threads(valid, self.secret.id)
+        with self.assertRaises(UserError):
+            self.editor_rpc.mailbox_merge_threads([[self.first.id, first_thread.id], [True, second_thread.id]], self.first.id)
+        self.assertFalse(first_thread.merged_into_id)
+        self.assertFalse(second_thread.merged_into_id)
+        third = self.env["steg.mail.message"].sudo().create({
+            "account_id": self.a.id, "subject": "Third", "message_id_header": "<third@example.invalid>"})
+        third_thread = third.thread_id
+        # Indexing can change the selected threads after the confirmation
+        # dialog opens. The expected IDs guard against an unintended merge.
+        second_thread._merge_into(third_thread)
+        with self.assertRaises(UserError):
+            self.editor_rpc.mailbox_merge_threads(valid, self.first.id)
+        self.assertEqual(self.second.thread_id, third_thread)
+        self.assertNotEqual(self.first.thread_id, third_thread)
+        self.assertFalse(first_thread.merged_into_id)
+        self.assertFalse(third_thread.merged_into_id)

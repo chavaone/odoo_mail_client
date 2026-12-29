@@ -8,7 +8,7 @@ import { session } from "@web/session";
 import { _t } from "@web/core/l10n/translation";
 
 import { AdvancedSearch } from "@steg_mail/advanced_search";
-import { LabelManager, ClassifyDialog, NotePanel, FavoriteDialog, MailSettingsDialog, MailTextDialog, RemoteSearchDialog, SyncDialog } from "@steg_mail/collaboration";
+import { LabelManager, ClassifyDialog, NotePanel, FavoriteDialog, MailSettingsDialog, MailTextDialog, RemoteSearchDialog, SyncDialog, MergeThreadsDialog } from "@steg_mail/collaboration";
 import { AttachmentPreview } from "@steg_mail/attachment_preview";
 
 const MODEL = "steg.mail.message";
@@ -33,7 +33,7 @@ export class StegMailClient extends Component {
             rows: [], more: false, remote: false, limited: false, matched: 0,
             remoteFolders: [], listBusy: false, detailBusy: false, selectedId: false, detail: null,
             listError: "", detailError: "", mobile: "list",
-            contextOpen: null, quickAction:"", accountOrder:[], favoriteFolders: [], expandedBodies: {}, contextMenu: null, dropTarget: false, labelBusy: false,
+            contextOpen: null, quickAction:"", accountOrder:[], favoriteFolders: [], expandedBodies: {}, contextMenu: null, dropTarget: false, labelBusy: false, mergeSource: null,
         });
         this.stateVersion = 0;
         this.listVersion = 0;
@@ -95,6 +95,8 @@ export class StegMailClient extends Component {
             const info = await this.orm.call(MODEL, "mailbox_state", []);
             if (version !== this.stateVersion) return;
             this.state.accounts = this.sortAccounts(info.accounts);
+            if (this.state.mergeSource && !this.state.accounts.some(
+                a => a.id === this.state.mergeSource.account_id && a.can_classify)) this.cancelMergeSource();
             this.syncStamp = JSON.stringify([...info.accounts].sort((a,b)=>a.id-b.id).map(a=>[a.id,a.last_sync]));
             this.state.favorites = info.favorites || [];
             this.state.workStates = info.work_states || [];
@@ -128,6 +130,7 @@ export class StegMailClient extends Component {
             this.state.listBusy = false;
             this.state.listError = this._error(error);
             this.state.accounts = [];
+            this.cancelMergeSource();
             this.state.favorites = [];
             this.state.canConfigure = false;
             this.state.inboxUnread = 0;
@@ -665,6 +668,58 @@ export class StegMailClient extends Component {
     get contextCanClassify() {
         return this.contextRows.length > 0 && this.contextRows.every(row =>
             this.state.accounts.some(account => account.id === row.account_id && account.can_classify));
+    }
+
+    // Distinct conversations represented by the checked rows. Grouped and
+    // individual-message views use identical validation and the same RPC.
+    get contextMergeRows() {
+        const rows = this.contextRows;
+        if (!this.contextAccount?.can_classify || !rows.every(row => Number.isInteger(row.thread_id) && row.thread_id > 0)) return [];
+        return [...new Map(rows.map(row => [row.thread_id, row])).values()];
+    }
+
+    get contextCanMerge() { return this.contextMergeRows.length >= 2; }
+
+    get contextCanChooseMergeSource() {
+        const rows = this.contextMergeRows;
+        return rows.length === 1 && (!this.state.mergeSource || this.state.mergeSource.account_id !== rows[0].account_id);
+    }
+
+    get contextCanMergeSaved() {
+        const rows = this.contextMergeRows, source = this.state.mergeSource;
+        return rows.length === 1 && source && rows[0].account_id === source.account_id && rows[0].thread_id !== source.thread_id;
+    }
+
+    // Only keep the representative row's identifiers and display metadata
+    // in memory: this permits a merge across folders, pages and searches.
+    mergeRowSnapshot(row) {
+        return {id:row.id, thread_id:row.thread_id, account_id:row.account_id,
+            subject:row.subject, from:row.from, to:row.to, date:row.date,
+            work_state_label:row.work_state_label, responsible:row.responsible};
+    }
+
+    chooseMergeSource() {
+        if (!this.contextCanChooseMergeSource) return;
+        this.state.mergeSource = this.mergeRowSnapshot(this.contextMergeRows[0]);
+        this.closeContextMenu();
+    }
+
+    cancelMergeSource() { this.state.mergeSource = null; }
+
+    contextMerge(saved = false) {
+        if (saved ? !this.contextCanMergeSaved : !this.contextCanMerge) return;
+        const account = this.contextAccount;
+        const rows = this.contextMergeRows.map(row => this.mergeRowSnapshot(row));
+        if (saved) rows.unshift({...this.state.mergeSource});
+        this.closeContextMenu();
+        this.searchDialog.add(MergeThreadsDialog, {account, rows,
+            onMerged: async () => {
+                this.cancelMergeSource();
+                this.state.offset = 0;
+                this.clearDetail();
+                this.notification.add(_t("Conversations merged."), {type: "success"});
+                await this.refresh();
+            }});
     }
 
     contextClassify() {
