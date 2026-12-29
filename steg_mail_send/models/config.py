@@ -30,10 +30,21 @@ class Account(models.Model):
                                       default="local", required=True, groups=ADMIN)
     smtp_sent_folder_id = fields.Many2one("steg.mail.folder", groups=ADMIN, ondelete="restrict")
     imap_write_enabled = fields.Boolean(default=False, groups=ADMIN, string="Allow IMAP read/star flags and moves")
+    imap_auto_read = fields.Boolean(default=False, groups=ADMIN, string="Mark opened messages as read")
+    smtp_attachment_limit_mb = fields.Integer(default=5, required=True, groups=ADMIN, string="Maximum attachments (MB)")
+    smtp_undo_seconds = fields.Integer(default=10, required=True, groups=ADMIN, string="Undo send delay (seconds)")
+    smtp_warn_external = fields.Boolean(default=False, groups=ADMIN, string="Warn before sending outside mailbox domain")
     imap_folder_manage_enabled = fields.Boolean(default=False, groups=ADMIN,
         string="Allow mailbox managers to create and rename folders")
+    imap_folder_delete_enabled = fields.Boolean(default=False, groups=ADMIN, string="Allow managers to delete empty non-special leaf folders")
     imap_archive_folder_id = fields.Many2one("steg.mail.folder", groups=ADMIN, ondelete="restrict")
     imap_trash_folder_id = fields.Many2one("steg.mail.folder", groups=ADMIN, ondelete="restrict")
+
+    @api.constrains("smtp_attachment_limit_mb", "smtp_undo_seconds")
+    def _check_send_limits(self):
+        for rec in self:
+            if not 1 <= rec.smtp_attachment_limit_mb <= 20 or not 0 <= rec.smtp_undo_seconds <= 60:
+                raise ValidationError(_("Attachment limit must be 1–20 MB and undo delay 0–60 seconds."))
 
     @api.constrains("imap_archive_folder_id", "imap_trash_folder_id", "smtp_sent_folder_id")
     def _check_special_folders(self):

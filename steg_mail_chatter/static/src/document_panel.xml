@@ -2,8 +2,8 @@
 <templates xml:space="preserve">
     <t t-name="steg_mail_chatter.DocumentPanel" t-inherit="steg_mail.MailClient" t-inherit-mode="extension">
         <xpath expr="//div[hasclass('steg-mail-context-related')]" position="inside">
-            <section t-if="state.detail.document_context" class="border rounded p-3 mb-3">
-                <div class="d-flex flex-wrap gap-2 align-items-center mb-2">
+            <section t-if="state.detail.document_context" class="steg-mail-info-section">
+                <div class="steg-mail-info-heading">
                     <i class="fa fa-link text-muted"/>
                     <strong>Linked Odoo documents</strong>
                     <button t-if="state.detail.document_context.can_link" class="btn btn-sm btn-outline-primary ms-auto"
@@ -12,7 +12,7 @@
                     </button>
                 </div>
                 <div t-if="!state.detail.document_context.links.length" class="small text-muted">No accessible linked documents.</div>
-                <div t-foreach="state.detail.document_context.links" t-as="link" t-key="link.id" class="d-flex flex-wrap gap-2 align-items-center border-bottom pb-2 mb-2">
+                <div t-foreach="state.detail.document_context.links" t-as="link" t-key="link.id" class="steg-mail-info-item d-flex flex-wrap gap-2 align-items-center">
                     <div class="flex-grow-1">
                         <button class="btn btn-link p-0 text-start" t-on-click="() => this.openMailDocument(link)" t-esc="link.name"/>
                         <div class="small text-muted" t-esc="link.model_label"/>

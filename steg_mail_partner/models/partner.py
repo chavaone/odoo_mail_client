@@ -65,8 +65,11 @@ class ResPartner(models.Model):
         self.check_access("read")
         if not self.env.user.has_group(MAIL_USER):
             raise AccessError(_("You do not have access to mail history."))
+        # Also returned by mailbox_partner_history through a direct ORM RPC
+        # and consumed by doAction(), without the button-action normalization.
         return {"type": "ir.actions.act_window", "name": _("Emails"),
                 "res_model": "steg.mail.message", "view_mode": "list,form",
+                "views": [(False, "list"), (False, "form")],
                 "domain": self._steg_mail_history_domain(),
                 "context": {"search_default_available": 0}, "target": "current"}
 

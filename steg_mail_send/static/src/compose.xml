@@ -1,12 +1,21 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <templates xml:space="preserve">
     <t t-name="steg_mail_send.Compose">
-        <Dialog title="title" size="'lg'">
+        <section t-att-class="'steg-mail-composer '+(state.minimized?'minimized':'')" aria-label="Email composer">
+            <header class="steg-mail-composer-heading">
+                <strong t-esc="state.data.subject || title"/>
+                <span t-if="state.saving" class="small text-muted">Saving...</span>
+                <span t-elif="state.savedAt" class="small text-muted">Saved <t t-esc="state.savedAt"/></span>
+                <button class="steg-mail-icon-button" t-on-click="toggleMinimize" title="Minimize or restore"><i t-att-class="state.minimized?'fa fa-window-restore':'fa fa-minus'"/></button>
+                <button class="steg-mail-icon-button" t-on-click="closeComposer" title="Save and close" t-att-disabled="state.busy or state.saving"><i class="fa fa-times"/></button>
+            </header>
+            <div class="steg-mail-composer-content" t-att-class="state.minimized?'d-none':''">
+            <div t-if="state.autosaveError" class="small text-warning mb-2">Draft not saved: <t t-esc="state.autosaveError"/></div>
             <div t-if="state.error" class="alert alert-warning" role="alert" t-esc="state.error"/>
             <div t-if="state.initialized" class="d-grid gap-2">
                 <label class="d-flex gap-2 align-items-center">
                     <span class="text-muted" style="min-width:70px">From</span>
-                    <select class="form-select" t-on-change="changeAccount" t-att-disabled="state.mode !== 'new' or state.draftId or state.busy">
+                    <select class="form-select" t-on-change="changeAccount" t-att-disabled="state.mode !== 'new' or state.draftId or state.busy or state.saving">
                         <option t-foreach="props.accounts" t-as="a" t-key="a.id" t-att-value="a.id"
                                 t-att-selected="a.id === state.accountId" t-esc="a.email"/>
                     </select>
@@ -27,7 +36,7 @@
                 <label class="d-flex gap-2 align-items-center"><span class="text-muted" style="min-width:70px">Subject</span>
                     <input class="form-control" t-model="state.data.subject" maxlength="500"/>
                 </label>
-                <div class="border rounded">
+                <div class="border rounded" t-on-paste="pasteImages">
                     <Wysiwyg t-key="state.editorKey" config="richConfig" toolbar="true" contentClass="'p-3'" style="'min-height: 220px;'" onLoad.bind="onEditorLoad"/>
                 </div>
                 <div class="border rounded p-2">
@@ -43,10 +52,14 @@
                     <div t-if="state.data.signature_html" class="steg-mail-safe-html small mt-2" t-out="signaturePreview"/>
                     <div class="small text-muted mt-1">The signature is appended once to the message, including replies, and saved with the draft.</div>
                 </div>
-                <div class="d-flex flex-wrap gap-2 align-items-center">
+                <div class="d-flex flex-wrap gap-2 align-items-center steg-mail-file-drop" t-on-dragover="dragFiles" t-on-drop="dropFiles">
                     <label class="btn btn-outline-secondary btn-sm mb-0"><i class="fa fa-paperclip"/> Attach files
                         <input type="file" multiple="multiple" class="d-none" t-on-change="addFiles" t-att-disabled="state.busy"/>
                     </label>
+                    <label class="btn btn-outline-primary btn-sm mb-0"><i class="fa fa-image"/> Insert image
+                        <input type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple="multiple" class="d-none" t-on-change="insertImages" t-att-disabled="state.busy or state.saving"/>
+                    </label>
+                    <span class="small text-muted">Drop files here</span>
                     <span t-foreach="state.data.attachments" t-as="file" t-key="file_index" class="badge text-bg-light">
                         <t t-esc="file.name"/> <button class="btn btn-sm p-0" type="button" t-on-click="() => this.removeFile(file_index)" title="Remove attachment"><i class="fa fa-times"/></button>
                     </span>
@@ -78,17 +91,18 @@
                 </div>
             </div>
             <div t-elif="state.busy" class="text-muted"><i class="fa fa-spinner fa-spin"/> Loading...</div>
-            <t t-set-slot="footer">
-                <button class="btn btn-primary" t-att-disabled="state.busy or state.suggesting or !state.initialized" t-on-click="() => this.save(true, state.showSchedule)">
+            </div>
+            <footer class="steg-mail-composer-footer" t-att-class="state.minimized?'d-none':''">
+                <button class="btn btn-primary" t-att-disabled="state.busy or state.saving or state.suggesting or !state.initialized" t-on-click="() => this.save(true, state.showSchedule)">
                     <i class="fa fa-paper-plane"/> <t t-if="state.showSchedule">Schedule</t><t t-else="">Send now</t>
                 </button>
                 <button class="btn btn-outline-primary" t-att-disabled="state.busy or !state.initialized" t-on-click="toggleSchedule">
                     <i class="fa fa-clock-o"/> <t t-if="state.showSchedule">Send now instead</t><t t-else="">Schedule email</t>
                 </button>
-                <button class="btn btn-secondary" t-att-disabled="state.busy or state.suggesting or !state.initialized" t-on-click="() => this.save(false)">Save draft</button>
-                <button class="btn btn-outline-secondary" t-on-click="props.close" t-att-disabled="state.busy">Close</button>
-            </t>
-        </Dialog>
+                <button class="btn btn-secondary" t-att-disabled="state.busy or state.saving or state.suggesting or !state.initialized" t-on-click="() => this.save(false)">Save draft</button>
+                <button class="btn btn-outline-secondary" t-on-click="closeComposer" t-att-disabled="state.busy or state.saving">Close</button>
+            </footer>
+        </section>
     </t>
     <t t-name="steg_mail_send.Outbox">
         <Dialog title="'Drafts and outbox'" size="'lg'">
@@ -115,10 +129,19 @@
         </Dialog>
     </t>
     <t t-name="steg_mail_send.Client" t-inherit="steg_mail.MailClient" t-inherit-mode="extension">
+        <xpath expr="//section[hasclass('steg-mail-detail')]" position="after">
+            <div class="steg-mail-composer-dock" t-if="composers.length">
+                <Compose t-foreach="composers" t-as="c" t-key="c.key" accounts="c.accounts" accountId="c.accountId"
+                    mode="c.mode" sourceId="c.sourceId" draftId="c.draftId"
+                    close="()=>this.closeComposer(c.key)" onChanged="()=>this.refresh()" onUndo="id=>this.openComposer('new',id)"/>
+            </div>
+        </xpath>
         <xpath expr="//div[hasclass('steg-mail-nav')]" position="before">
             <div t-if="sendAccounts.length" class="d-grid gap-2 p-2">
                 <button class="btn btn-primary" t-on-click="() => this.openComposer()"><i class="fa fa-pencil"/> New email</button>
-                <button class="btn btn-outline-secondary" t-on-click="openOutbox"><i class="fa fa-pencil-square-o"/> Drafts and outbox</button>
+                <button class="btn btn-outline-secondary" t-on-click="()=>this.openOutbox('all')"><i class="fa fa-pencil-square-o"/> Outbox</button>
+                <button class="steg-mail-nav-button" t-on-click="()=>this.openOutbox('draft')"><i class="fa fa-file-o"/><span>Drafts</span></button>
+                <button class="steg-mail-nav-button" t-on-click="()=>this.openOutbox('scheduled')"><i class="fa fa-clock-o"/><span>Scheduled</span></button>
             </div>
         </xpath>
         <xpath expr="//div[hasclass('steg-mail-readonly')]" position="replace">
@@ -134,7 +157,8 @@
         <xpath expr="//div[hasclass('steg-mail-context-related')]" position="inside">
             <div t-if="state.detail.origin === 'client'" class="small text-muted mb-2">Sent from mail client</div>
             <div t-if="state.detail.origin === 'chatter'" class="small text-muted mb-2">Sent from Odoo chatter · local history copy</div>
-            <div t-if="state.detail.can_write_imap and state.detail.locations.length" class="border rounded p-2 mb-2">
+            <div t-if="state.detail.can_write_imap and state.detail.locations.length" class="steg-mail-info-section">
+                <div class="steg-mail-info-heading"><i class="fa fa-folder-o"/><strong>IMAP actions</strong></div>
                 <select t-if="state.detail.locations.length > 1" class="form-select form-select-sm mb-2" t-on-change="selectImapLocation">
                     <option value="0">Select remote location</option>
                     <option t-foreach="state.detail.locations" t-as="l" t-key="l.id" t-att-value="l.id" t-att-selected="imapEdit.locationId === l.id" t-esc="l.name"/>

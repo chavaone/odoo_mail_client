@@ -10,6 +10,9 @@
                     <group>
                         <group string="SMTP">
                             <field name="smtp_enabled"/>
+                            <field name="smtp_attachment_limit_mb" invisible="not smtp_enabled"/>
+                            <field name="smtp_undo_seconds" invisible="not smtp_enabled"/>
+                            <field name="smtp_warn_external" invisible="not smtp_enabled"/>
                             <field name="smtp_host" invisible="not smtp_enabled"/>
                             <field name="smtp_port" invisible="not smtp_enabled"/>
                             <field name="smtp_security" invisible="not smtp_enabled"/>
@@ -24,7 +27,9 @@
                         </group>
                         <group string="Synchronization">
                             <field name="imap_write_enabled"/>
+                            <field name="imap_auto_read" invisible="not imap_write_enabled"/>
                             <field name="imap_folder_manage_enabled" invisible="not imap_write_enabled"/>
+                            <field name="imap_folder_delete_enabled" invisible="not imap_write_enabled or not imap_folder_manage_enabled"/>
                             <field name="imap_archive_folder_id" invisible="not imap_write_enabled"
                                    domain="[('account_id','=',id),('present','=',True),('selectable','=',True),('is_inbox','=',False),('is_sent','=',False)]" options="{'no_create':True}"/>
                             <field name="imap_trash_folder_id" invisible="not imap_write_enabled"

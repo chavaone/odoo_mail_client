@@ -2,13 +2,13 @@
 <templates xml:space="preserve">
     <t t-name="steg_mail_partner.ContactPanel" t-inherit="steg_mail.MailClient" t-inherit-mode="extension">
         <xpath expr="//div[hasclass('steg-mail-context-related')]" position="inside">
-            <section t-if="state.detail.partner_context" class="border rounded p-3 mb-3">
-                <div class="d-flex align-items-center gap-2 mb-2">
+            <section t-if="state.detail.partner_context" class="steg-mail-info-section">
+                <div class="steg-mail-info-heading">
                     <i class="fa fa-address-card-o text-muted"/>
                     <strong>Contacts and affiliation</strong>
                 </div>
                 <div t-if="!state.detail.partner_context.contacts.length" class="text-muted small">No readable contact match.</div>
-                <div t-foreach="state.detail.partner_context.contacts" t-as="contact" t-key="contact.id" class="border-bottom pb-2 mb-2">
+                <div t-foreach="state.detail.partner_context.contacts" t-as="contact" t-key="contact.id" class="steg-mail-info-item">
                     <div class="d-flex flex-wrap gap-2 align-items-center">
                         <button class="btn btn-link p-0 fw-semibold text-start" t-on-click="() => this.openMailPartner(contact.id)" t-esc="contact.name"/>
                         <span t-if="contact.manual" class="badge text-bg-secondary">Linked</span>

@@ -1,10 +1,78 @@
 # STEG Mail / Odoo Mail Client
 
-Cliente de correo para **Odoo 18 Community — v0.7.6 (18.0.0.7.6)**. Licencia AGPL-3.0.
+Cliente de correo para **Odoo 18 Community — v0.8 (18.0.0.8.0)**. Licencia AGPL-3.0.
 
-Proyecto en fase de pruebas, destinado a instalaciones desde cero. No contiene
-migraciones de versiones de desarrollo anteriores. Consulte [ROADMAP.md](ROADMAP.md)
-para el historial del proyecto.
+Proyecto en fase de pruebas. Incluye una migración de la restricción de trabajos
+de reglas de v0.7 a v0.8; aún no se ha validado una actualización real en Odoo.
+Realizar copia de seguridad y actualizar todos los addons instalados primero
+en una base de pruebas. Consulte [ROADMAP.md](ROADMAP.md) para el historial.
+
+## Novedades de la v0.8 (incluye las mejoras previstas para v0.9)
+
+- Lector HTML con tablas, estilos de texto y enlaces seguros, imágenes CID
+  raster autorizadas, imágenes HTTPS externas bloqueadas hasta autorización
+  expresa (la carga directa puede informar al remitente de la lectura),
+  impresión, cabeceras técnicas conforme a política EML y descarga ZIP.
+- Bandejas de archivo, papelera, correo no deseado, borradores, pendientes
+  de envío y programados. Arrastrar mensajes al destino del mismo buzón,
+  UID COPY, restauración a Inbox, marcar conversación completa (hasta 100
+  mensajes elegibles). Lectura automática opcional, solo sobre una ubicación
+  inequívoca. Favoritos de carpetas y orden de cuentas/favoritos por navegador.
+- Diagnóstico de sincronización, sincronización inmediata por cuenta y
+  conciliación manual por gestores; sondeo local de actualización cada
+  45 segundos cuando la interfaz no está ocupada. Borrado de carpetas vacías
+  no especiales y sin subordinadas: desactivado por defecto, requiere gestor,
+  comprobación de nombre exacto y SEARCH ALL inmediatamente antes de DELETE.
+  IMAP no garantiza atomicidad de esa comprobación frente a otro cliente.
+  No se permite expurgar mensajes.
+- Hasta tres compositores independientes minimizables; guardado automático cada
+  12 segundos de borradores editados, adjuntos por arrastre, imágenes raster
+  pegadas o insertadas como CID y logotipos PNG/JPEG de firma hasta 8,5 KB.
+  Límite de adjuntos configurable (1–20 MB, 10 archivos); avisos de adjunto
+  olvidado y opcionalmente de destinatarios externos; deshacer envío
+  configurable (0–60 segundos, por defecto 10) antes de reclamar la cola SMTP.
+  Los borradores son privados en Odoo; no se sincronizan con Drafts de IMAP.
+- Búsqueda remota IMAP TEXT paginada (30 por página, hasta cinco carpetas
+  de un buzón). Búsqueda local por cuerpo en caché, nombre de adjunto y
+  operadores: from:, to:, subject:, body:, filename:, after: y before:
+  (fechas YYYY-MM-DD inclusivas), has:attachment, is:unread, is:read,
+  is:starred. Se admiten valores entre comillas. Historial de sesión
+  (10 consultas), resaltado de texto simple en la lista y filtro dentro
+  de la conversación (cabeceras y cuerpos ya abiertos).
+  Indexación de cuerpo reciente opt-in, hasta dos mensajes por carpeta
+  y pasada, con retención y límite de descarga existentes; no es un índice
+  persistente de todos los cuerpos del servidor.
+- Conversaciones fijadas en una vista propia y silenciadas para avisos dentro
+  de Odoo, preferencias personales, identificación de listas por List-Id y
+  enlace de baja explícito. Acción rápida configurable aplicada a los mensajes
+  visibles seleccionados. Ejecución manual de una regla sobre los últimos
+  100 mensajes de Inbox, una vez por pareja regla/ubicación, sin repetir
+  trabajos pendientes o inciertos.
+- Sin recordatorios, posposición, nuevos atajos ni integraciones nuevas
+  con otros módulos Odoo. Compatible con los siete addons existentes.
+
+## Novedades de la v0.7.8
+
+- Lista compacta sin fragmentos del cuerpo ni menú de tres puntos, con asunto
+  destacado y remitente/destinatario secundario. Las fotos reales de contactos
+  aparecen únicamente con `steg_mail_partner`, coincidencia única de correo
+  y acceso de lectura; si no hay foto, no se reserva espacio.
+- Casillas siempre presentes y selección de página; un único lote para acciones
+  locales e IMAP. Clic secundario, Mayús+F10 o el botón Acciones de la selección.
+- El engranaje permite escoger mensajes individuales o conversaciones como
+  vista predeterminada, con preferencia local por usuario/base/navegador.
+  Los favoritos conservan su propia vista y la búsqueda remota no se agrupa.
+- Arrastrar una etiqueta de la barra lateral hasta una fila la añade a su
+  conversación; si la fila está seleccionada, se aplica a todo el lote del
+  mismo buzón. Se mantiene la comprobación de permisos del servidor.
+- Diseño común de adjuntos, contactos, documentos, notas y acciones IMAP en
+  el panel derecho. Sin nuevos campos ni cambios de esquema.
+
+## Corrección de la v0.7.7
+
+- La acción de historial de correo de un contacto incluye explícitamente las
+  vistas de lista y formulario para que el cliente OWL pueda abrirla desde
+  una llamada RPC directa. Se conserva el filtro de buzones autorizados.
 
 ## Corrección de la v0.7.6
 
@@ -23,15 +91,15 @@ para el historial del proyecto.
   conversación aparece y qué mensaje representa la fila. Los mensajes se
   ordenan cronológicamente y se despliegan dentro del lector bajo demanda;
   los detalles y botones de respuesta corresponden al mensaje activo.
-- Menú contextual por clic secundario (también mediante el botón de tres
-  puntos de cada fila). Ctrl/Cmd+clic selecciona filas; Mayús+clic selecciona
+- Menú contextual por clic secundario (en v0.7.8, también mediante las
+  acciones de la selección o Mayús+F10). Ctrl/Cmd+clic selecciona filas; Mayús+clic selecciona
   un rango. Clic secundario en una fila seleccionada actúa sobre ese lote;
   fuera de él actúa solo sobre la fila pulsada. Las etiquetas, responsables,
   estados y notas son de conversación y no alteran el correo remoto.
 - Si está instalado `steg_mail_send` y la escritura IMAP está habilitada,
   el menú ofrece leído/no leído, estrella, mover, archivar y papelera.
   En vista agrupada esas operaciones afectan **solo al mensaje visible de
-  cada fila**, no a los miembros ocultos del hilo; cambiar a Mensajes para
+  cada fila**, no a los miembros ocultos del hilo; elegir Mensajes individuales en configuración para
   elegir mensajes concretos o usar las acciones de ubicación del panel
   contextual. Se conserva la cola segura de IMAP, la comprobación de permisos
   y ubicación única y la confirmación de los movimientos.
@@ -124,18 +192,19 @@ figuran en los manifiestos.
 
 ## Cliente e índice de correo
 
-- Interfaz de tres paneles OWL, bandeja de entrada unificada, carpetas/subcarpetas,
+- Interfaz de cuatro paneles OWL, bandeja de entrada unificada, carpetas/subcarpetas,
   enviados, no leídos, destacados, conversaciones y paginación.
 - Agrupación por Message-ID, References e In-Reply-To dentro de una cuenta,
   nunca solo por asunto. Reconciliación de mensajes por SHA-256 del MIME
   completo; conservar ubicaciones y referencias de mensajes fusionados.
-- Texto y HTML inerte con lista blanca de etiquetas sin atributos; no cargar
-  enlaces activos, imágenes remotas, estilos, formularios ni scripts.
+- Texto y HTML enriquecido sanitizado con lista blanca de atributos y estilos;
+  sin formularios ni scripts, enlaces seguros e imágenes raster CID; imágenes
+  externas HTTPS solo tras autorización expresa de carga.
 - Búsqueda local combinada por cuentas, carpetas, remitente, Para/CC, asunto,
   texto en caché, fechas, contacto/afiliado, adjuntos, tamaño, lectura,
   destacado, disponibilidad, enviados, estado, etiqueta y responsable.
-  CCO no se indexa. Búsqueda remota IMAP TEXT separada por carpeta, con límite
-  de 100 resultados; algunos proveedores no admiten CHARSET UTF-8.
+  CCO no se indexa. Búsqueda remota IMAP TEXT paginada en hasta cinco carpetas del mismo buzón;
+  algunos proveedores no admiten CHARSET UTF-8.
 - Las cabeceras históricas se conservan aunque el mensaje desaparezca;
   las vistas previas caducan según la cuenta y los logs a los 90 días.
   Refrescar la interfaz consulta el índice local, no sincroniza todas las cuentas.
@@ -204,8 +273,8 @@ figuran en los manifiestos.
   **SMTP password**. Probar autenticación; no envía ningún correo.
 - Redacción, reply/reply-all, reenvío, CC/CCO, borradores privados,
   editor Wysiwyg de Odoo, HTML sanitizado y alternativas MIME texto/HTML.
-  Los enlaces HTTP(S) y mailto admitidos se conservan al enviar; no imágenes
-  embebidas/remotas. Programar en hora local del usuario (almacenamiento UTC),
+  Los enlaces HTTP(S) y mailto admitidos se conservan al enviar, así como
+  imágenes raster embebidas CID; no imágenes externas en el HTML saliente. Programar en hora local del usuario (almacenamiento UTC),
   revisar y cancelar trabajos futuros según estado y revisión.
 - Gestor de firmas HTML personales y compartidas por buzón. Solo gestores
   pueden crear/editar/archivar compartidas. Prioridad: selección expresa,
@@ -229,18 +298,20 @@ figuran en los manifiestos.
 
 - Activar **Allow IMAP read/star flags and moves** y configurar carpetas
   Archive/Trash reales del buzón; habilitar su sincronización.
-  Leer un mensaje no cambia por sí solo sus flags en el servidor.
+  La lectura automática solo modifica flags si se activa expresamente.
 - Acciones individuales y masivas (máximo 100 mensajes por petición):
   leído/no leído, destacado, mover, archivar, papelera. Operar sobre una
   ubicación IMAP por mensaje; las ubicaciones ambiguas se omiten.
   La cola durable revalida permisos, UID y UIDVALIDITY, procesa por lotes y
   conserva historial 30 días. No se repiten escrituras inciertas sin revisar.
-- Solo UID MOVE, nunca COPY+DELETE, EXPUNGE ni CLOSE. No hay borrado definitivo.
+- UID MOVE y UID COPY explícito, nunca COPY+DELETE, EXPUNGE ni CLOSE. No hay
+  borrado definitivo de mensajes.
   Reutilizar SELECT por carpeta/generación y confirmar flags tras cambios.
 - Activar además **Allow mailbox managers to create and rename folders**
   para gestionar carpetas. Proteger especiales, destinos configurados
   y sus ascendientes; preservar IDs locales de carpetas renombradas cuando
   LIST lo confirma. Si la respuesta se pierde, verificar antes de repetir.
+  La eliminación de carpetas vacías requiere una habilitación separada.
 
 ## Chatter
 
@@ -280,7 +351,8 @@ de habilitar. Las referencias privadas no publican mensajes por sí solas.
   marcas/flags, mover, etiquetas, estado y responsable. No sobrescribir
   clasificación existente por defecto; aplicar en orden y parar si se
   selecciona stop o se alcanza MOVE terminal. Acciones locales independientes
-  de la escritura IMAP. Cola con auditoría y revisión de permisos de propietario.
+  de la escritura IMAP. Cola con auditoría y revisión de permisos de propietario. Aplicación manual
+  sobre los últimos 100 mensajes de Inbox mediante confirmación.
 - Avisos de correo nuevo opt-in por usuario/buzón, cola privada con Odoo bus
   y consulta periódica para reconexiones; solo llegadas nuevas posteriores
   a baseline. No se notifican correos iniciales ni se concede acceso al buzón.

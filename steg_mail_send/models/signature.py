@@ -58,7 +58,7 @@ class Client(models.Model):
         if not isinstance(html, str) or len(html) > 16000:
             raise UserError(_("Signature is too large."))
         try:
-            html = richtext.sanitize(html)
+            html = richtext.sanitize_signature(html)
             if len(html) > 16000 or not richtext.to_plain(html).strip():
                 raise ValueError
         except (ValueError, TypeError):

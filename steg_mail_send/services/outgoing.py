@@ -1,5 +1,6 @@
 """Outbound MIME construction and conservative SMTP delivery; no credentials persisted."""
 import base64
+import hashlib
 import re
 import smtplib
 import ssl
@@ -55,7 +56,7 @@ def addresses(value, required=False):
     return result
 
 
-def normalized(data, require_recipient=False):
+def normalized(data, require_recipient=False, max_attachment_bytes=MAX_ATTACHMENT_BYTES):
     if not isinstance(data, dict):
         raise ComposeError("Invalid draft.")
     def string(key, limit):
@@ -91,12 +92,14 @@ def normalized(data, require_recipient=False):
     if not isinstance(signature, str) or len(signature) > 16000:
         raise ComposeError("Invalid or oversized signature.")
     try:
-        signature = richtext.sanitize(signature) if signature else ""
+        signature = richtext.sanitize_signature(signature) if signature else ""
     except (ValueError, TypeError) as exc:
         raise ComposeError(str(exc)) from None
     if len(signature) > 16000 or len(body) + len(richtext.to_plain(signature)) + (2 if signature else 0) > MAX_BODY:
         raise ComposeError("Message with signature is too large.")
     attachments, size = [], 0
+    if type(max_attachment_bytes) is not int or not 1 <= max_attachment_bytes <= 20 * 1024 * 1024:
+        raise ComposeError("Invalid attachment limit.")
     files = data.get("attachments", [])
     if not isinstance(files, list) or len(files) > 10:
         raise ComposeError("At most 10 attachments are allowed.")
@@ -106,16 +109,35 @@ def normalized(data, require_recipient=False):
         name, encoded = item.get("name"), item.get("data")
         if not isinstance(name, str) or not name.strip() or len(name) > 180 or any(c in name for c in "\r\n\x00/\\"):
             raise ComposeError("Invalid attachment name.")
-        if not isinstance(encoded, str) or len(encoded) > MAX_ATTACHMENT_BYTES * 4 // 3 + 8:
+        if not isinstance(encoded, str) or len(encoded) > max_attachment_bytes * 4 // 3 + 8:
             raise ComposeError("Attachment is too large.")
         try:
             raw = base64.b64decode(encoded, validate=True)
         except (ValueError, TypeError):
             raise ComposeError("Invalid attachment data.") from None
         size += len(raw)
-        if size > MAX_ATTACHMENT_BYTES:
-            raise ComposeError("Total attachments exceed 5 MB.")
-        attachments.append({"name": name, "data": base64.b64encode(raw).decode("ascii")})
+        if size > max_attachment_bytes:
+            raise ComposeError("Total attachments exceed the configured mailbox limit.")
+        attachment = {"name": name, "data": base64.b64encode(raw).decode("ascii")}
+        cid = item.get("cid")
+        if cid:
+            if not isinstance(cid, str) or not re.fullmatch(r"steg-[a-f0-9]{32}@inline", cid) or any(f.get("cid") == cid for f in attachments):
+                raise ComposeError("Invalid or duplicate inline image ID.")
+            # Raster only; the Odoo runtime verifies and re-encodes images
+            # before saving. Never permit SVG or arbitrary inline MIME.
+            kind = item.get("mimetype")
+            if kind not in ("image/png", "image/jpeg", "image/gif", "image/webp"):
+                raise ComposeError("Unsupported inline image format.")
+            attachment.update(cid=cid, mimetype=kind)
+        attachments.append(attachment)
+    signature_sources = set(re.findall(r'src="(data:image/(?:png|jpeg);base64,[A-Za-z0-9+/=]+)"', signature))
+    signature_bytes = sum(len(richtext.signature_image(src)[1]) for src in signature_sources)
+    if size + signature_bytes > max_attachment_bytes or len(attachments)+len(signature_sources)>10:
+        raise ComposeError("Total attachments and signature images exceed the mailbox limit.")
+    referenced = set(re.findall(r'src="cid:(steg-[a-f0-9]{32}@inline)"', body_html + signature))
+    available = {item["cid"] for item in attachments if item.get("cid")}
+    if not referenced <= available:
+        raise ComposeError("An inline image is missing. Remove or insert it again.")
     return {"to": ", ".join(to), "cc": ", ".join(cc), "bcc": ", ".join(bcc),
             "subject": subject, "body": body, "body_html": body_html, "attachments": attachments,
             "signature_id": signature_id, "signature_html": signature}
@@ -125,10 +147,12 @@ def build(sender, data, message_id=None, references=(), in_reply_to=None, send_d
     return _build_normalized(sender, normalized(data, require_recipient=True), message_id, references, in_reply_to, send_date)
 
 
-def combined_body(data):
+def combined_body(data, signature_images=False):
     """Serialize a signature snapshot once, for both SMTP and chatter."""
     body, body_html = data.get("body", ""), data.get("body_html", "")
     signature = data.get("signature_html", "")
+    if signature and not signature_images:
+        signature = richtext.sanitize(signature)
     if signature:
         body += "\n\n" + richtext.to_plain(signature)
         body_html = (body_html or richtext.plain_to_html(data["body"])) + "<p><br/></p>" + signature
@@ -159,13 +183,35 @@ def _build_normalized(sender, data, message_id=None, references=(), in_reply_to=
         msg["References"] = " ".join(ids)
     if in_reply_to and safe_ids.fullmatch(in_reply_to) and len(in_reply_to) <= 512:
         msg["In-Reply-To"] = in_reply_to
-    body, body_html = combined_body(data)
+    body, body_html = combined_body(data, signature_images=True)
+    inline_files = []
+    def embed_signature_image(match):
+        source=match[1]
+        kind, raw = richtext.signature_image(source)
+        cid="steg-"+hashlib.sha256(raw).hexdigest()[:32]+"@inline"
+        if not any(f["cid"]==cid for f in inline_files):
+            existing=next((f for f in data["attachments"] if f.get("cid")==cid),None)
+            if existing and (existing["data"]!=base64.b64encode(raw).decode("ascii") or existing["mimetype"]!=kind):
+                raise ComposeError("Inline image ID conflict.")
+            if not existing:
+                inline_files.append({"cid":cid,"mimetype":kind,"name":"signature."+("png" if kind=="image/png" else "jpg"),"data":base64.b64encode(raw).decode("ascii")})
+        return 'src="cid:'+cid+'"'
+    body_html = re.sub(r'src="(data:image/(?:png|jpeg);base64,[A-Za-z0-9+/=]+)"',embed_signature_image,body_html)
     msg.set_content(body)
     if body_html:
         msg.add_alternative(body_html, subtype="html")
-    for item in data["attachments"]:
-        msg.add_attachment(base64.b64decode(item["data"]), maintype="application", subtype="octet-stream",
-                           filename=item["name"])
+    for item in data["attachments"] + inline_files:
+        if item.get("cid") and body_html and ("cid:" + item["cid"]) in body_html:
+            # Attach to the HTML alternative, not to the outer mixed message.
+            html_part = msg.get_body(preferencelist=("html",))
+            # get_body finds the HTML root inside an existing related container.
+            container = next((p for p in msg.walk() if p.get_content_type()=="multipart/related" and p.get_payload(0) is html_part), None)
+            target = container or html_part
+            target.add_related(base64.b64decode(item["data"]), maintype="image", subtype=item["mimetype"].split("/")[1],
+                               cid="<"+item["cid"]+">", filename=item["name"], disposition="inline")
+        else:
+            msg.add_attachment(base64.b64decode(item["data"]), maintype="application", subtype="octet-stream",
+                               filename=item["name"])
     recipients = list(dict.fromkeys(addresses(data["to"]) + addresses(data["cc"]) + addresses(data["bcc"])))
     return msg.as_bytes(), source[0], recipients
 

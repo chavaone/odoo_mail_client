@@ -59,6 +59,17 @@ class MailFavorite(models.Model):
     criteria = fields.Json(required=True, prefetch=False)
 
 
+class MailThreadPreference(models.Model):
+    _name = "steg.mail.thread.preference"
+    _description = "Private conversation preferences"
+    _sql_constraints = [("one_user_thread", "unique(user_id, thread_id)", "Conversation preference already exists.")]
+    user_id = fields.Many2one("res.users", required=True, index=True, ondelete="cascade")
+    thread_id = fields.Many2one("steg.mail.thread", required=True, index=True, ondelete="cascade")
+    account_id = fields.Many2one(related="thread_id.account_id", store=True, index=True)
+    pinned = fields.Boolean(default=False)
+    muted = fields.Boolean(default=False)
+
+
 class Account(models.Model):
     _inherit = "steg.mail.account"
     eml_export = fields.Selection([("disabled", "Disabled"), ("editors", "Editors and managers"),
@@ -100,6 +111,14 @@ class Thread(models.Model):
 
     def _steg_merge_extra(self, other, target):
         """Other addons can move transient data before merging the alias."""
+        Preference = self.env["steg.mail.thread.preference"].sudo()
+        for row in Preference.search([("thread_id", "=", other.id)]):
+            existing = Preference.search([("thread_id", "=", target.id), ("user_id", "=", row.user_id.id)], limit=1)
+            if existing:
+                existing.write({"pinned": existing.pinned or row.pinned, "muted": existing.muted or row.muted})
+                row.unlink()
+            else:
+                row.thread_id = target.id
 
     def _steg_apply_classification(self, add, remove, state=None, responsible=None,
                                    only_unclassified=False, only_unassigned=False, validate_only=False):
@@ -170,9 +189,18 @@ class Collaboration(models.Model):
         result = super().mailbox_state()
         accounts = self.env["steg.mail.account"].sudo().browse([a["id"] for a in result["accounts"]])
         tags = self.env["steg.mail.tag"].sudo().search([("account_id", "in", accounts.ids)])
+        unread={}
+        if accounts:
+            self.env["steg.mail.message"].flush_model(["thread_id","account_id","remote_available","is_read","merged_into_id"])
+            self.env["steg.mail.thread"].flush_model(["tag_ids"])
+            self.env.cr.execute("""SELECT rel.tag_id, count(*) FROM steg_mail_thread_tag_rel rel
+                JOIN steg_mail_message msg ON msg.thread_id=rel.thread_id
+                WHERE msg.account_id=ANY(%s) AND msg.remote_available=true AND msg.is_read=false
+                  AND msg.merged_into_id IS NULL GROUP BY rel.tag_id""", (accounts.ids,))
+            unread=dict(self.env.cr.fetchall())
         by_account = {}
         for tag in tags:
-            by_account.setdefault(tag.account_id.id, []).append({"id": tag.id, "name": tag.name, "color": tag.color, "active": True})
+            by_account.setdefault(tag.account_id.id, []).append({"id": tag.id, "name": tag.name, "color": tag.color, "active": True, "unread":unread.get(tag.id,0)})
         for item, account in zip(result["accounts"], accounts):
             item["tags"] = by_account.get(item["id"], [])
             item["responsibles"] = [{"id": u.id, "name": u.name} for u in account._steg_responsibles()]
@@ -277,8 +305,10 @@ class Collaboration(models.Model):
     def _client_rows(self, counts=None, folder_id=False):
         rows = super()._client_rows(counts, folder_id=folder_id)
         summaries = self.mapped("thread_id")._steg_summary()
+        prefs = self._mail_thread_preferences(self.mapped("thread_id").ids)
         for row in rows:
             row.update(summaries.get(row["thread_id"], {}))
+            row.update(prefs.get(row["thread_id"], {}))
         return rows
 
     @api.model
@@ -287,9 +317,37 @@ class Collaboration(models.Model):
         message = self._client_record(result["id"])
         thread = message.thread_id
         result.update(thread._steg_summary().get(thread.id, {}))
+        result.update(self._mail_thread_preferences(thread.ids).get(thread.id, {}))
         result["notes"] = self.mailbox_notes(message.id) if thread else False
         result["can_eml"] = message.account_id._steg_can_eml(self._client_accounts_with_roles()[1].get(message.account_id.id))
         return result
+
+    def _mail_thread_preferences(self, thread_ids):
+        rows = self.env["steg.mail.thread.preference"].sudo().search([
+            ("user_id", "=", self.env.uid), ("thread_id", "in", thread_ids)])
+        return {r.thread_id.id: {"pinned": r.pinned, "muted": r.muted} for r in rows}
+
+    @api.model
+    def mailbox_thread_preference(self, message_id, key, value):
+        if key not in ("pinned", "muted") or type(value) is not bool:
+            raise UserError(_("Invalid conversation preference."))
+        message = self._client_record(message_id)
+        if not message.account_id.sudo()._lock():
+            raise UserError(_("Mailbox busy. Try again."))
+        message = self._client_record(message_id)
+        if not message.thread_id:
+            raise UserError(_("Conversation unavailable."))
+        Preference = self.env["steg.mail.thread.preference"].sudo()
+        row = Preference.search([("user_id", "=", self.env.uid), ("thread_id", "=", message.thread_id.id)], limit=1)
+        if row:
+            row[key] = value
+            if not row.pinned and not row.muted:
+                row.unlink()
+        elif value:
+            if Preference.search_count([("user_id", "=", self.env.uid)], limit=1000) >= 1000:
+                raise UserError(_("Conversation preference limit reached."))
+            Preference.create({"user_id": self.env.uid, "thread_id": message.thread_id.id, key: value})
+        return True
 
     @api.model
     def _steg_favorite_criteria(self, criteria):
@@ -301,7 +359,7 @@ class Collaboration(models.Model):
         folder_id = criteria.get("folder_id", False)
         query = criteria.get("query", "")
         advanced = criteria.get("advanced", None)
-        if not isinstance(query, str) or len(query) > 200 or mode not in ("inbox", "all", "sent", "unread", "flagged", "folder", "advanced"):
+        if not isinstance(query, str) or len(query) > 200 or mode not in ("inbox", "all", "sent", "unread", "flagged", "folder", "advanced", "archive", "trash", "junk", "pinned"):
             raise UserError(_("Invalid saved search."))
         if advanced is not None and advanced is not False:
             self._client_advanced_domain(advanced)

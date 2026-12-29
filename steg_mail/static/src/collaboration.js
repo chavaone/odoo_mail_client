@@ -132,3 +132,64 @@ export class FavoriteDialog extends Component {
         else doChange();
     }
 }
+
+export class MailSettingsDialog extends Component {
+    static template = "steg_mail.MailSettingsDialog";
+    static components = { Dialog };
+    static props = {close: Function, grouped: Boolean, canConfigure: Boolean, onChange: Function, onConfigure: Function, accounts:Array, folders:Array, canWrite:Boolean, quickAction:String, onLayout:Function};
+    setup() { this.state = useState({grouped: this.props.grouped,accounts:[...this.props.accounts],folders:[...this.props.folders],quick:this.props.quickAction}); }
+    get title() { return _t("Mail settings"); }
+    chooseGrouping(grouped) { this.state.grouped = grouped; }
+    moveItem(key,index,delta){
+        const rows=this.state[key], next=index+delta;
+        if(next>=0&&next<rows.length){const value=rows[index];rows.splice(index,1);rows.splice(next,0,value);}
+    }
+    save() { this.props.onLayout(this.state.accounts.map(a=>a.id),this.state.folders.map(f=>f.id),this.state.quick);this.props.onChange(this.state.grouped); this.props.close(); }
+    configure() { this.props.close(); this.props.onConfigure(); }
+}
+
+export class MailTextDialog extends Component {
+    static template = "steg_mail.MailTextDialog";
+    static components = { Dialog };
+    static props = {close: Function, title: String, text: String};
+}
+
+export class RemoteSearchDialog extends Component {
+    static template = "steg_mail.RemoteSearchDialog";
+    static components = { Dialog };
+    static props = {close: Function, accounts: Array, accountId: {optional:true}, folderId: {optional:true}, onSearch: Function};
+    setup() {
+        const account = this.props.accounts.find(a => a.id === this.props.accountId) || this.props.accounts[0];
+        this.state = useState({accountId: account?.id, ids: this.props.folderId ? [this.props.folderId] : []});
+    }
+    get folders() { return this.props.accounts.find(a=>a.id===this.state.accountId)?.folders.filter(f=>f.selectable) || []; }
+    changeAccount(ev) { this.state.accountId=Number(ev.target.value); this.state.ids=[]; }
+    toggle(id, checked) {
+        this.state.ids = checked ? [...new Set([...this.state.ids,id])].slice(0,5) : this.state.ids.filter(v=>v!==id);
+    }
+    search() { if(this.state.ids.length){this.props.onSearch(this.state.ids); this.props.close();} }
+}
+
+export class SyncDialog extends Component {
+    static template = "steg_mail.SyncDialog";
+    static components = { Dialog };
+    static props = {close: Function, account: Object, onChanged: Function};
+    setup() {
+        this.orm = useService("orm");
+        this.state = useState({data:null, busy:false, error:"", result:""});
+        onWillStart(()=>this.reload());
+    }
+    async reload() {
+        try { this.state.data=await this.orm.call(MODEL,"mailbox_sync_diagnostics",[this.props.account.id]); }
+        catch(e){this.state.error=errorText(e);}
+    }
+    async sync(folder=false) {
+        if(this.state.busy)return;
+        this.state.busy=true;this.state.error="";
+        try{
+            this.state.result=await this.orm.call(MODEL,"mailbox_sync_now",[this.props.account.id,folder]);
+            await this.reload();this.props.onChanged();
+        }catch(e){this.state.error=errorText(e);}
+        finally{this.state.busy=false;}
+    }
+}

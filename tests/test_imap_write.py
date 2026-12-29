@@ -48,3 +48,9 @@ class TestImapWrite(unittest.TestCase):
         self.session.conn.capabilities = ("IMAP4rev1", "MOVE")
         writing.move(self.session, self.key, 123, 4, self.dest)
         self.session.conn.uid.assert_called_once_with("MOVE", "4", transport.mailbox_arg(self.dest))
+
+    def test_explicit_copy_does_not_move_or_delete(self):
+        writer=writing.SelectedMailbox(self.session)
+        uid,_=writer.prepare(self.key,123,4)
+        writer.copy(uid,self.dest)
+        self.session.conn.uid.assert_called_once_with("COPY","4",transport.mailbox_arg(self.dest))

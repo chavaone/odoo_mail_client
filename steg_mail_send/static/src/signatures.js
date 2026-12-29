@@ -33,6 +33,18 @@ export class SignatureDialog extends Component {
         Object.assign(this.state,{id:s.id,name:s.name,html:s.html,personal:s.personal,default:s.default,error:"",key:this.state.key+1});
     }
     clear(){this.edit({id:false,name:"",html:"<p><br/></p>",personal:true,default:false});}
+    insertImage(ev){
+        const file=ev.target.files?.[0];ev.target.value="";
+        if(!file)return;
+        if(!["image/png","image/jpeg"].includes(file.type)||file.size>8500){this.state.error=_t("Use a small PNG or JPEG logo (up to 8.5 KB).");return;}
+        const reader=new FileReader();
+        reader.onload=()=>{
+            const html=this.editor?.editable?this.editor.getContent():this.state.html;
+            this.editor=null;this.state.html=html+'<p><img src="'+reader.result+'" alt="Logo"/></p>';this.state.key++;
+        };
+        reader.onerror=()=>{this.state.error=_t("Could not read image.");};
+        reader.readAsDataURL(file);
+    }
     async save(){
         if(this.state.busy||!this.state.name.trim())return;
         this.state.busy=true;this.state.error="";

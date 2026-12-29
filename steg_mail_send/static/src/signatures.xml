@@ -17,6 +17,7 @@
             <div class="border rounded">
                 <Wysiwyg t-key="state.key" config="richConfig" toolbar="true" contentClass="'p-3'" style="'min-height:110px;'" onLoad.bind="onLoad"/>
             </div>
+            <label class="btn btn-sm btn-outline-secondary mt-2"><i class="fa fa-image"/> Insert small logo <input type="file" accept="image/png,image/jpeg" class="d-none" t-on-change="insertImage"/></label>
             <div t-if="state.error" class="alert alert-warning mt-2" t-esc="state.error"/>
             <t t-set-slot="footer"><button class="btn btn-primary" t-on-click="save" t-att-disabled="state.busy or !state.name.trim()">Save signature</button><button class="btn btn-secondary" t-on-click="props.close">Close</button></t>
         </Dialog>

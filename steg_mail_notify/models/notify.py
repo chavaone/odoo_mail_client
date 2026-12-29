@@ -82,7 +82,9 @@ class Notice(models.Model):
              ORDER BY id FOR UPDATE SKIP LOCKED LIMIT 500
         """, (self.env.uid, enabled, cutoff))
         rows = self.sudo().browse([r[0] for r in self.env.cr.fetchall()])
-        counts = Counter(row.account_id.id for row in rows)
+        muted = set(self.env["steg.mail.thread.preference"].sudo().search([
+            ("user_id","=",self.env.uid),("muted","=",True),("account_id","in",accounts.ids)]).thread_id.ids)
+        counts = Counter(row.account_id.id for row in rows if row.location_id.message_id.thread_id.id not in muted)
         rows.write({"consumed": True})
         return [{"account_id": a.id, "name": a.name, "count": counts[a.id]}
                 for a in accounts if counts[a.id]]
@@ -111,9 +113,11 @@ class Folder(models.Model):
             lambda u: u.id in member_ids and u.with_user(u).has_group(USER))
         existing = {(row.user_id.id, row.location_id.id) for row in Notice.search([
             ("user_id", "in", allowed.ids), ("location_id", "in", eligible.ids)])} if allowed else set()
+        muted = {(r.user_id.id,r.thread_id.id) for r in self.env["steg.mail.thread.preference"].sudo().search([
+            ("user_id","in",allowed.ids),("thread_id","in",eligible.message_id.thread_id.ids),("muted","=",True)])}
         for user in allowed:
             additions = [{"user_id": user.id, "account_id": account.id, "location_id": loc.id}
-                         for loc in eligible if (user.id, loc.id) not in existing]
+                         for loc in eligible if (user.id, loc.id) not in existing and (user.id,loc.message_id.thread_id.id) not in muted]
             if additions:
                 values.extend(additions)
                 users |= user

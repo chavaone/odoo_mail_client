@@ -107,3 +107,70 @@ class MailAttachmentController(http.Controller):
         return request.make_response(_("Preview or export unavailable. Check the mailbox configuration, format and size."),
             headers=[("Content-Type", "text/plain; charset=utf-8"), ("Cache-Control", "no-store"),
                      ("X-Content-Type-Options", "nosniff")], status=409)
+
+    @http.route("/steg_mail/inline/<int:attachment_id>", type="http", auth="user", methods=["GET"])
+    def inline_image(self, attachment_id):
+        """Serve only decoded, verified raster images of an authorized message."""
+        from io import BytesIO
+        from ..services.export import preview_kind
+        attachment = request.env["steg.mail.attachment"].browse(attachment_id).exists()
+        try:
+            if not attachment or not attachment.has_access("read") or not attachment.content_id:
+                return request.not_found()
+            request.env["steg.mail.message"]._client_record(attachment.message_id.id)
+            if attachment.mimetype not in ("image/png", "image/jpeg", "image/gif", "image/webp") or attachment.size_bytes > 5 * 1024 * 1024:
+                return self._unavailable()
+            _name, data = attachment._download()
+            if len(data) > 5 * 1024 * 1024 or preview_kind(attachment.mimetype, data) != attachment.mimetype:
+                return self._unavailable()
+            # Re-encode first frame to strip metadata and non-image/polyglot data.
+            with Image.open(BytesIO(data)) as img:
+                if img.width * img.height > 10000000 or max(img.width, img.height) > 6000:
+                    return self._unavailable()
+                output = BytesIO()
+                img.convert("RGBA").save(output, format="PNG")
+            if output.tell() > 20 * 1024 * 1024:
+                return self._unavailable()
+            request.env["steg.mail.message"]._client_record(attachment.message_id.id)
+        except AccessError:
+            return request.not_found()
+        except (UserError, OSError, ValueError, SyntaxError, RuntimeError, OverflowError, Image.DecompressionBombError):
+            return self._unavailable()
+        return request.make_response(output.getvalue(), headers=[
+            ("Content-Type", "image/png"), ("X-Content-Type-Options", "nosniff"),
+            ("Cache-Control", "private, no-store"), ("Content-Security-Policy", "default-src 'none'; sandbox")])
+
+    @http.route("/steg_mail/attachments_zip/<int:message_id>", type="http", auth="user", methods=["GET"])
+    def attachments_zip(self, message_id):
+        import hashlib
+        from io import BytesIO
+        from zipfile import ZipFile, ZIP_STORED
+        from ..services.mime import inspect_message, safe_filename
+        Message = request.env["steg.mail.message"]
+        try:
+            record = Message._client_record(message_id)
+            raw = record._fetch_complete_raw()
+            if record.content_sha256 and hashlib.sha256(raw).hexdigest() != record.content_sha256:
+                return self._unavailable()
+            items = inspect_message(raw)["attachments"]
+            if not items or len(items) > 200 or sum(len(a["data"]) for a in items) > 20 * 1024 * 1024:
+                return self._unavailable()
+            output = BytesIO()
+            used = set()
+            with ZipFile(output, "w", compression=ZIP_STORED) as archive:
+                for index, item in enumerate(items, 1):
+                    name = safe_filename(item["name"], "attachment.bin")
+                    if name.casefold() in used:
+                        name = f"{index}-{name}"
+                    while name.casefold() in used:
+                        name = "_" + name
+                    used.add(name.casefold())
+                    archive.writestr(name, item["data"])
+            Message._client_record(message_id)
+        except AccessError:
+            return request.not_found()
+        except (UserError, ValueError, TypeError, UnicodeError, LookupError, RecursionError, IndexError):
+            return self._unavailable()
+        return request.make_response(output.getvalue(), headers=[
+            ("Content-Type", "application/zip"), ("Content-Disposition", "attachment; filename=attachments.zip"),
+            ("X-Content-Type-Options", "nosniff"), ("Cache-Control", "private, no-store")])

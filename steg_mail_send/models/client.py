@@ -23,7 +23,9 @@ class Client(models.Model):
             account = by_id[item["id"]]
             item.update(can_send=item["id"] in editable and account.smtp_enabled,
                         can_write_imap=item["id"] in editable and account.imap_write_enabled,
-                        can_publish=item["id"] in editable and account.chatter_publish_sent)
+                        can_publish=item["id"] in editable and account.chatter_publish_sent,
+                        auto_read=item["id"] in editable and account.imap_write_enabled and account.imap_auto_read,
+                        attachment_limit_mb=account.smtp_attachment_limit_mb, undo_seconds=account.smtp_undo_seconds, warn_external=account.smtp_warn_external)
         return result
 
     @api.model

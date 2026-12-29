@@ -28,6 +28,7 @@ class MailAttachment(models.Model):
     mimetype = fields.Char()
     size_bytes = fields.Integer()
     inline = fields.Boolean()
+    content_id = fields.Char(readonly=True, copy=False)
 
     def _download(self):
         self.ensure_one()
@@ -52,6 +53,7 @@ class MailMessagePayload(models.Model):
     _inherit = "steg.mail.message"
 
     preview_html = fields.Text(readonly=True, copy=False, prefetch=False)
+    preview_reader_html = fields.Text(readonly=True, copy=False, prefetch=False)
     preview_complete = fields.Boolean(readonly=True, copy=False, default=False)
     attachment_ids = fields.One2many("steg.mail.attachment", "message_id", copy=False)
     attachment_count_actual = fields.Integer(compute="_compute_attachment_count", store=True, copy=False)
@@ -123,8 +125,9 @@ class MailMessagePayload(models.Model):
             # Attachments are identical. Keep previously issued attachment URLs valid:
             # alias attachment metadata remains attached to its original message.
             other.write({"merged_into_id": target.id, "preview_text": False,
-                         "preview_html": False, "preview_cached_at": False, "preview_complete": False})
-        target.write({"preview_text": payload["text"], "preview_html": payload["html"],
+                         "preview_html": False, "preview_reader_html": False, "preview_cached_at": False, "preview_complete": False})
+        target.write({"preview_text": payload["text"], "preview_html": payload["html"], "preview_reader_html": payload.get("reader_html", ""),
+                      "list_id": payload.get("list_id", ""), "list_unsubscribe": payload.get("list_unsubscribe", ""),
                       "preview_cached_at": fields.Datetime.now(), "preview_complete": True,
                       "attachment_index_state": "confirmed", "attachment_count_hint": len(payload["attachments"]),
                       "attachment_names_hint": "\n".join(item["name"] for item in payload["attachments"]),

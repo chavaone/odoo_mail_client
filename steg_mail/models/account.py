@@ -36,6 +36,8 @@ class MailAccount(models.Model):
     folders_per_sync = fields.Integer(default=3, required=True, groups=ADMIN)
     index_attachment_metadata = fields.Boolean(default=True, groups=ADMIN,
         help="Index small IMAP BODYSTRUCTURE batches without downloading file contents.")
+    index_message_bodies = fields.Boolean(default=False, groups=ADMIN, string="Index recent message bodies for search",
+        help="Caches up to two bounded messages per synchronized folder/pass within the preview retention period. Off by default.")
     sync_failures = fields.Integer(readonly=True, groups=ADMIN)
     cache_days = fields.Integer(default=30, required=True, groups=ADMIN, string="Preview cache (days)")
     max_preview_mb = fields.Integer(default=5, required=True, groups=ADMIN, string="Maximum message download (MB)")
@@ -351,7 +353,7 @@ class MailAccount(models.Model):
             cutoff = fields.Datetime.now() - timedelta(days=account.cache_days)
             messages = self.env["steg.mail.message"].sudo().search([
                 ("account_id", "=", account.id), ("preview_cached_at", "<", cutoff)] + self.env["steg.mail.message"]._cache_expiry_domain(), limit=1000)
-            messages.write({"preview_text": False, "preview_html": False, "preview_complete": False, "preview_cached_at": False})
+            messages.write({"preview_text": False, "preview_html": False, "preview_reader_html": False, "preview_complete": False, "preview_cached_at": False})
         self.env["steg.mail.sync.log"].sudo().search([
             ("started", "<", fields.Datetime.now() - timedelta(days=90))], limit=1000).unlink()
 

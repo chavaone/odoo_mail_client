@@ -29,7 +29,7 @@ class Message(models.Model):
     @api.model
     def _client_available_domain(self, mode):
         domain = super()._client_available_domain(mode)
-        if mode in ("all", "sent"):
+        if mode in ("all", "sent", "pinned"):
             return expression.OR([domain, [("local_origin", "!=", False)]])
         return domain
 
@@ -40,6 +40,15 @@ class Message(models.Model):
     @api.model
     def _cache_expiry_domain(self):
         return super()._cache_expiry_domain() + [("local_origin", "=", False)]
+
+    @api.model
+    def _client_special_domain(self,mode,accounts,live):
+        base=super()._client_special_domain(mode,accounts,live)
+        if mode not in ("archive","trash"):
+            return base
+        field="imap_archive_folder_id" if mode=="archive" else "imap_trash_folder_id"
+        ids=accounts.sudo().mapped(field).ids
+        return expression.OR([base,[("location_ids","any",live+[("folder_id","in",ids),("folder_id.present","=",True)])]])
 
     def _client_row(self, thread_count=1):
         row = super()._client_row(thread_count)

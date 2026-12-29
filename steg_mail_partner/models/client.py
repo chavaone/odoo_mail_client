@@ -39,6 +39,36 @@ class MailPartnerClient(models.Model):
                     "from" not in partner["roles"], partner["name"].casefold()))
         return {"can_link": editable, "contacts": result[:30], "limited": len(result) > 30}
 
+    def _client_rows(self, counts=None, folder_id=False):
+        rows = super()._client_rows(counts, folder_id=folder_id)
+        if not rows:
+            return rows
+        Partner = self.env["res.partner"].with_context(active_test=False)
+        addresses = [(partner_key(row["from"]), partner_key(row["to"])) for row in rows]
+        own_addresses = {account.id: partner_key(account.email) for account in self.mapped("account_id")}
+        for row, (sender, _recipient) in zip(rows, addresses):
+            row["sent_by_account"] = bool(sender and sender == own_addresses.get(row["account_id"]))
+        if not Partner.has_access("read") or "image_128" not in Partner.fields_get(["image_128"]):
+            return rows
+        keys = {key for pair in addresses for key in pair if key}
+        if not keys:
+            return rows
+        domain = [("steg_mail_email_key", "in", list(keys))]
+        # Count hidden/archived duplicates too; never return a guessed identity.
+        # Only the normal user's readable active contact can supply the image.
+        unique = {key for key, count in Partner.sudo()._read_group(domain, ["steg_mail_email_key"], ["id:count"])
+                  if count == 1}
+        if not unique:
+            return rows
+        contacts = Partner.search([("steg_mail_email_key", "in", list(unique)), ("active", "=", True)])
+        photos = {contact["steg_mail_email_key"]: contact["id"]
+                  for contact in contacts.with_context(bin_size=True).read(["steg_mail_email_key", "image_128"])
+                  if contact["image_128"]}
+        for row, (sender, recipient) in zip(rows, addresses):
+            row["avatar_from_id"] = photos.get(sender, False)
+            row["avatar_to_id"] = photos.get(recipient, False)
+        return rows
+
     @api.model
     def mailbox_message(self, message_id, refresh=False):
         result = super().mailbox_message(message_id, refresh=refresh)

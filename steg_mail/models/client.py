@@ -4,7 +4,8 @@ from odoo.exceptions import AccessError, UserError
 from odoo.osv import expression
 
 from ..services import imap_readonly as transport
-from ..services.mime import inert_html
+from ..services.search import quick_search
+from ..services.mime import reader_html, visible_headers, unsubscribe_link
 from .message import uid_string
 
 USER = "steg_mail.group_steg_mail_user"
@@ -110,22 +111,27 @@ class MailClient(models.Model):
                     "id": folder.id, "name": folder.name, "label": parts[-1] if depth else folder.name,
                     "depth": min(depth, 8), "selectable": folder.selectable, "sync_enabled": folder.sync_enabled,
                     "inbox": folder.is_inbox, "sent": folder.is_sent, "archive": folder.is_archive,
-                    "trash": folder.is_trash, "special": folder.is_special, "unread": unread.get(folder.id, 0),
+                    "trash": folder.is_trash, "junk": folder.is_junk, "special": folder.is_special, "unread": unread.get(folder.id, 0),
                 })
             formatted.sort(key=lambda f: (not f["inbox"], f["name"].casefold()))
             result.append({"id": account.id, "name": account.name, "email": account.email, "role": roles[account.id],
                            "status": account.sync_status, "last_sync": fields.Datetime.to_string(account.last_sync) if account.last_sync else False,
-                           "folders": formatted})
+                           "folders": formatted, "can_sync": roles[account.id] in ("editor", "manager")})
         return {"accounts": result, "can_configure": self.env.user.has_group(ADMIN),
                 "inbox_unread": sum(f["unread"] for a in result for f in a["folders"] if f["inbox"])}
 
     @api.model
     def _client_available_domain(self, mode):
-        return [("remote_available", "=", True)]
+        return [] if mode == "pinned" else [("remote_available", "=", True)]
 
     @api.model
     def _client_sent_domain(self, live):
         return [("location_ids", "any", live + [("folder_id.is_sent", "=", True), ("folder_id.present", "=", True)])]
+
+    @api.model
+    def _client_special_domain(self, mode, accounts, live):
+        field = {"trash":"is_trash","archive":"is_archive","junk":"is_junk"}[mode]
+        return [("location_ids","any",live+[("folder_id."+field,"=",True),("folder_id.present","=",True)])]
 
     @api.model
     def _client_domain(self, mode, account_id, folder_id, query):
@@ -144,6 +150,12 @@ class MailClient(models.Model):
             domain.append(("location_ids", "any", live + [("folder_id.is_inbox", "=", True), ("folder_id.present", "=", True)]))
         elif mode == "sent":
             domain = expression.AND([domain, self._client_sent_domain(live)])
+        elif mode in ("trash", "archive", "junk"):
+            domain = expression.AND([domain,self._client_special_domain(mode,accounts,live)])
+        elif mode == "pinned":
+            pins = self.env["steg.mail.thread.preference"].sudo().search([
+                ("user_id", "=", self.env.uid), ("account_id", "in", accounts.ids), ("pinned", "=", True)])
+            domain.append(("thread_id", "in", pins.thread_id.ids))
         elif mode == "unread":
             domain.append(("is_read", "=", False))
         elif mode == "flagged":
@@ -266,7 +278,13 @@ class MailClient(models.Model):
     def mailbox_list(self, mode="inbox", account_id=False, folder_id=False, query="", offset=0, grouped=True, advanced=None):
         if type(offset) is not int or offset < 0 or offset > 100000 or type(grouped) is not bool:
             raise UserError(_("Invalid page."))
-        domain = self._client_advanced_domain(advanced) if advanced is not None else self._client_domain(mode, account_id, folder_id, query)
+        try:
+            text, operators = quick_search(query or "")
+        except ValueError as exc:
+            raise UserError(str(exc)) from None
+        domain = self._client_advanced_domain(advanced) if advanced is not None else self._client_domain(mode, account_id, folder_id, text)
+        if operators:
+            domain = expression.AND([domain, self._client_advanced_domain(operators)])
         selected_folder = folder_id if advanced is None and mode == "folder" else False
         if grouped:
             rows, more = self._client_grouped_rows(domain, offset, selected_folder)
@@ -277,44 +295,69 @@ class MailClient(models.Model):
         return {"rows": rows, "more": more, "page_size": PAGE_SIZE}
 
     @api.model
-    def mailbox_search_remote(self, folder_id, query):
-        """One selected folder, at most 100 results, metadata only, read-only IMAP."""
+    def mailbox_search_remote(self, folder_id, query, offset=0):
+        return self.mailbox_search_remote_many([folder_id], query, offset)
+
+    @api.model
+    def mailbox_search_remote_many(self, folder_ids, query, offset=0):
+        """Bounded multi-folder IMAP TEXT; paginate remote locations in folder/UID order."""
         if not isinstance(query, str) or not 2 <= len(query.strip()) <= 200:
             raise UserError(_("Enter at least two characters to search on the server."))
-        folder = self._client_folder(folder_id, self._client_accounts())
-        protected = folder.sudo()
-        account = protected.account_id
+        if (not isinstance(folder_ids, list) or not 1 <= len(folder_ids) <= 5
+                or any(type(fid) is not int or fid <= 0 for fid in folder_ids)
+                or len(set(folder_ids)) != len(folder_ids) or type(offset) is not int or not 0 <= offset <= 100000):
+            raise UserError(_("Select up to five folders and a valid page."))
+        accounts = self._client_accounts()
+        folders = [self._client_folder(fid, accounts).sudo() for fid in folder_ids]
+        account = folders[0].account_id
+        if any(f.account_id != account for f in folders):
+            raise UserError(_("Search folders in a single mailbox."))
         if not account._lock():
             raise UserError(_("This account is being synchronized. Try again later."))
+        rows, total, seen = [], 0, set()
         try:
             with account._connection() as session:
-                validity, _remote = protected._verify_generation(session)
-                matches = session.search_text(query.strip())
-                uids = sorted(matches, reverse=True)[:REMOTE_LIMIT]
-                existing = self.env["steg.mail.message.location"].sudo().search([
-                    ("folder_id", "=", folder.id), ("uidvalidity", "=", validity),
-                    ("uid", "in", [uid_string(uid) for uid in uids])])
-                known = {int(loc.uid): loc for loc in existing}
-                _count, fetched = protected._index_headers(session, validity, uids, known)
-                # Reconfirm membership; return only entries actually fetched now.
-                self._client_folder(folder_id, self._client_accounts())
-                ids = {known[uid].message_id.id for uid in fetched
-                       if uid in known and known[uid].remote_present and not known[uid].is_deleted}
+                for folder in folders:
+                    validity, _remote = folder._verify_generation(session)
+                    matches = sorted(session.search_text(query.strip()), reverse=True)
+                    start = max(0, offset - total)
+                    end = max(0, offset + PAGE_SIZE - total)
+                    uids = matches[start:end]
+                    total += len(matches)
+                    if not uids:
+                        continue
+                    existing = self.env["steg.mail.message.location"].sudo().search([
+                        ("folder_id", "=", folder.id), ("uidvalidity", "=", validity),
+                        ("uid", "in", [uid_string(uid) for uid in uids])])
+                    known = {int(loc.uid): loc for loc in existing}
+                    _count, fetched = folder._index_headers(session, validity, uids, known)
+                    self._client_folder(folder.id, self._client_accounts())
+                    ids = [known[uid].message_id.id for uid in uids if uid in fetched and uid in known
+                           and known[uid].remote_present and not known[uid].is_deleted]
+                    records = self.search([("id", "in", ids), ("merged_into_id", "=", False)])
+                    by_id = {row["id"]: row for row in records._client_rows(folder_id=folder.id)}
+                    for mid in ids:
+                        if mid in by_id and mid not in seen:
+                            row = by_id[mid]
+                            row["remote_folder_id"] = folder.id
+                            row["remote_folder"] = folder.name
+                            rows.append(row)
+                            seen.add(mid)
         except transport.MailError as exc:
             raise UserError(str(exc)) from None
-        messages = self.search([("id", "in", list(ids)), ("merged_into_id", "=", False)], order="message_date desc, id desc")
-        return {"rows": messages._client_rows(folder_id=folder.id), "more": False,
-                "limited": len(matches) > REMOTE_LIMIT, "matched": len(matches), "page_size": REMOTE_LIMIT}
+        return {"rows": rows, "more": offset + PAGE_SIZE < total, "limited": False,
+                "matched": total, "page_size": PAGE_SIZE}
 
     @api.model
     def mailbox_message(self, message_id, refresh=False):
         message = self._client_record(message_id)
         error = False
-        if (not message.preview_complete or refresh) and message.remote_available:
+        upgrade_preview=bool(message.preview_html and not message.preview_reader_html)
+        if (not message.preview_complete or refresh or upgrade_preview) and message.remote_available:
             try:
                 # A failed load should not invalidate the entire RPC or leave a partial index.
                 with self.env.cr.savepoint():
-                    message = message._load_payload(refresh=bool(refresh))
+                    message = message._load_payload(refresh=bool(refresh or upgrade_preview))
             except UserError as exc:
                 error = str(exc)
         message.check_access("read")
@@ -331,11 +374,76 @@ class MailClient(models.Model):
         if message.id not in {m["id"] for m in items}:
             items.append(message._client_row())
         items.sort(key=lambda item: (item["date"] or "", item["id"]))
+        cid_urls, ambiguous_cids = {}, set()
+        for attachment in message.attachment_ids:
+            if attachment.content_id and attachment.mimetype in ("image/png", "image/jpeg", "image/gif", "image/webp"):
+                # URLs generated by the server, not from email-controlled attributes.
+                if attachment.content_id in cid_urls:
+                    ambiguous_cids.add(attachment.content_id)
+                cid_urls[attachment.content_id] = "/steg_mail/inline/" + str(attachment.id)
+        for cid in ambiguous_cids:
+            cid_urls.pop(cid,None)
         return dict(message._client_row(thread_count), cc=message.email_cc or "", reply_to=message.reply_to or "",
-                    body_text=message.preview_text or "", body_html=inert_html(message.preview_html or ""),
+                    list_id=message.list_id or "", unsubscribe_url=unsubscribe_link(message.list_unsubscribe),
+                    body_text=message.preview_text or "", body_html=reader_html(message.preview_reader_html or message.preview_html or "", cid_urls),
                     body_loaded=bool(message.preview_cached_at), body_error=error,
                     cached_at=fields.Datetime.to_string(message.preview_cached_at) if message.preview_cached_at else False,
                     conversation=items, conversation_limited=len(conversation) > 100,
                     folders=message.location_ids.filtered(lambda loc: loc.remote_present and not loc.is_deleted).mapped("folder_id.name"),
                     attachments=[{"id": a.id, "name": a.name, "size": a.size_bytes, "type": a.mimetype,
                                   "inline": a.inline} for a in message.attachment_ids])
+
+    @api.model
+    def mailbox_headers(self, message_id):
+        message = self._client_record(message_id)
+        if not message.account_id._steg_can_eml(self._client_accounts_with_roles()[1].get(message.account_id.id)):
+            raise AccessError(_("Header export is disabled for this mailbox."))
+        raw = message._fetch_complete_raw()
+        import hashlib
+        if message.content_sha256 and hashlib.sha256(raw).hexdigest() != message.content_sha256:
+            raise UserError(_("The message has changed."))
+        message=self._client_record(message_id)
+        if not message.account_id._steg_can_eml(self._client_accounts_with_roles()[1].get(message.account_id.id)):
+            raise AccessError(_("Header export is disabled for this mailbox."))
+        return visible_headers(raw)
+
+    @api.model
+    def mailbox_sync_diagnostics(self, account_id):
+        accounts, roles = self._client_accounts_with_roles()
+        if type(account_id) is not int or account_id not in accounts.ids:
+            raise AccessError(_("Mailbox unavailable."))
+        account = accounts.browse(account_id).sudo()
+        folders = account.folder_ids.filtered("present")
+        return {"name": account.name, "status": account.sync_status, "enabled": account.sync_enabled,
+                "since": fields.Date.to_string(account.sync_since), "last_sync": fields.Datetime.to_string(account.last_sync) if account.last_sync else "",
+                "can_repair": roles[account_id] == "manager",
+                "folders": [{"id": f.id, "name": f.name, "enabled": f.sync_enabled, "pending": f.pending_count,
+                             "retry": f.retry_count, "backfill": f.backfill_pending,
+                             "last_sync": fields.Datetime.to_string(f.last_sync) if f.last_sync else "",
+                             "error": bool(f.last_error)} for f in folders]}
+
+    @api.model
+    def mailbox_sync_now(self, account_id, repair_folder=False):
+        accounts, roles = self._client_accounts_with_roles()
+        if type(account_id) is not int or account_id not in accounts.ids or roles[account_id] not in ("editor", "manager"):
+            raise AccessError(_("Mailbox editor access required."))
+        account = accounts.browse(account_id).sudo()
+        if not account.sync_enabled:
+            raise UserError(_("Synchronization is disabled."))
+        if not account._lock():
+            raise UserError(_("Synchronization already running."))
+        if repair_folder is not False:
+            if roles[account_id] != "manager":
+                raise AccessError(_("Mailbox manager access required."))
+            folder = self._client_folder(repair_folder, accounts).sudo()
+            if folder.account_id != account or not folder.sync_enabled:
+                raise UserError(_("Folder is not enabled for this mailbox."))
+            # Reconcile inventory on the next bounded pass. No history or
+            # locations are deleted, and the original sync date is retained.
+            folder.write({"last_attempt": False, "last_reconcile": False})
+        return account._sync_account(locked=True)
+
+    @api.model
+    def mailbox_sync_stamp(self):
+        accounts = self._client_accounts()
+        return [[a.id, fields.Datetime.to_string(a.last_sync) if a.last_sync else False] for a in accounts]

@@ -54,3 +54,125 @@ msgstr "Arquivar"
 #: code:addons/steg_mail_send/static/src/mail_management.xml:0
 msgid "Move to Trash"
 msgstr "Mover á papeleira"
+
+#. module: steg_mail_send
+#: code:addons/steg_mail_send/static/src/mail_management.xml:0
+msgid "One visible message per conversation. Choose individual messages in Mail settings to select specific emails."
+msgstr "Unha mensaxe visible por conversa. Escolle mensaxes individuais na configuración do correo para seleccionar correos concretos."
+
+#. module: steg_mail_send
+#: code:addons/steg_mail_send/static/src/compose.js:0
+msgid "Undo send"
+msgstr "Desfacer envío"
+
+#. module: steg_mail_send
+#: code:addons/steg_mail_send/static/src/compose.js:0
+msgid "Sending cancelled; draft restored."
+msgstr "Envío cancelado; borrador recuperado."
+
+#. module: steg_mail_send
+#: code:addons/steg_mail_send/static/src/compose.xml:0
+msgid "Minimize or restore"
+msgstr "Minimizar ou restaurar"
+
+#. module: steg_mail_send
+#: code:addons/steg_mail_send/static/src/compose.xml:0
+msgid "Save and close"
+msgstr "Gardar e pechar"
+
+#. module: steg_mail_send
+#: code:addons/steg_mail_send/static/src/compose.xml:0
+msgid "Insert image"
+msgstr "Inserir imaxe"
+
+#. module: steg_mail_send
+#: code:addons/steg_mail_send/static/src/compose.xml:0
+msgid "Save draft"
+msgstr "Gardar borrador"
+
+#. module: steg_mail_send
+#: code:addons/steg_mail_send/static/src/compose.js:0
+#: code:addons/steg_mail_send/static/src/compose.xml:0
+msgid "Outbox"
+msgstr "Caixa de saída"
+
+#. module: steg_mail_send
+#: code:addons/steg_mail_send/static/src/compose.xml:0
+msgid "Drafts"
+msgstr "Borradores"
+
+#. module: steg_mail_send
+#: code:addons/steg_mail_send/static/src/compose.js:0
+#: code:addons/steg_mail_send/static/src/compose.xml:0
+msgid "Scheduled"
+msgstr "Programados"
+
+#. module: steg_mail_send
+#: code:addons/steg_mail_send/static/src/mail_management.xml:0
+msgid "Delete empty folder"
+msgstr "Eliminar cartafol baleiro"
+
+#. module: steg_mail_send
+#: code:addons/steg_mail_send/static/src/mail_management.xml:0
+msgid "Folder to delete"
+msgstr "Cartafol que se vai eliminar"
+
+#. module: steg_mail_send
+#: code:addons/steg_mail_send/static/src/mail_management.xml:0
+msgid "Type the exact full folder name"
+msgstr "Escribe o nome completo exacto do cartafol"
+
+#. module: steg_mail_send
+#: code:addons/steg_mail_send/static/src/mail_management.xml:0
+msgid "Mark conversations read"
+msgstr "Marcar conversas como lidas"
+
+#. module: steg_mail_send
+#: code:addons/steg_mail_send/static/src/mail_management.xml:0
+msgid "Mark conversations unread"
+msgstr "Marcar conversas como non lidas"
+
+#. module: steg_mail_send
+#: code:addons/steg_mail_send/static/src/mail_management.xml:0
+msgid "Copy to folder"
+msgstr "Copiar a cartafol"
+
+#. module: steg_mail_send
+#: code:addons/steg_mail_send/static/src/mail_management.xml:0
+msgid "Move to Junk"
+msgstr "Mover a correo non desexado"
+
+#. module: steg_mail_send
+#: code:addons/steg_mail_send/static/src/mail_management.xml:0
+msgid "Restore to Inbox"
+msgstr "Restaurar á Entrada"
+
+#. module: steg_mail_send
+#: code:addons/steg_mail_send/static/src/signatures.xml:0
+msgid "Insert small logo"
+msgstr "Inserir logotipo pequeno"
+
+#. module: steg_mail_send
+#: code:addons/steg_mail_send/static/src/compose.js:0
+msgid "Send anyway?"
+msgstr "Enviar de todos os xeitos?"
+
+#. module: steg_mail_send
+#: code:addons/steg_mail_send/static/src/compose.js:0
+msgid "The message mentions an attachment, but no file is attached."
+msgstr "A mensaxe menciona un anexo, pero non hai ficheiros anexos."
+
+#. module: steg_mail_send
+#: code:addons/steg_mail_send/static/src/compose.js:0
+msgid "Some recipients are outside the mailbox domain."
+msgstr "Algunhas persoas destinatarias son externas ao dominio da caixa de correo."
+
+#. module: steg_mail_send
+#: code:addons/steg_mail_send/static/src/compose.js:0
+msgid "Close or save one of the three open composers first."
+msgstr "Pecha ou garda un dos tres editores abertos."
+
+#. module: steg_mail_send
+#: code:addons/steg_mail_send/static/src/signatures.js:0
+msgid "Use a small PNG or JPEG logo (up to 8.5 KB)."
+msgstr "Usa un logotipo PNG ou JPEG pequeno (ata 8,5 KB)."

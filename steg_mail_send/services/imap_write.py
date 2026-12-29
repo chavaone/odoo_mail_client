@@ -84,6 +84,15 @@ class SelectedMailbox:
             self.invalidate()
             raise
 
+    def copy(self, uid, destination):
+        if not self.selected:
+            raise MailError("Select the source folder first.")
+        try:
+            _check(self.conn.uid("COPY", uid, mailbox_arg(destination)))
+        except Exception:
+            self.invalidate()
+            raise
+
 
 def set_flag(session, key, validity, uid, flag, value):
     if flag not in ("Seen", "Flagged") or type(value) is not bool:
@@ -109,3 +118,7 @@ def create_folder(session, key):
 
 def rename_folder(session, source, destination):
     _check(session.conn.rename(mailbox_arg(source), mailbox_arg(destination)))
+
+
+def delete_folder(session, key):
+    _check(session.conn.delete(mailbox_arg(key)))

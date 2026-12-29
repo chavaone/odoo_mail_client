@@ -1,12 +1,13 @@
 """Outbound email HTML allowlist; no scripts, embedded resources or arbitrary CSS."""
 import html
+import base64
 import re
 from html.parser import HTMLParser
 from urllib.parse import urlsplit
 
 MAX_HTML = 240000
-ALLOWED = frozenset("p br div span b strong i em u s strike del sub sup blockquote pre code ul ol li table thead tbody tfoot tr th td h1 h2 h3 h4 h5 h6 hr a".split())
-VOID = {"br", "hr"}
+ALLOWED = frozenset("p br div span b strong i em u s strike del sub sup blockquote pre code ul ol li table thead tbody tfoot tr th td h1 h2 h3 h4 h5 h6 hr a img".split())
+VOID = {"br", "hr", "img"}
 BLOCK = {"script", "style", "head", "template", "iframe", "object", "svg", "math", "noscript", "form", "button", "textarea", "select", "audio", "video", "canvas"}
 STYLE = {
     "font-weight": {"bold", "normal", "400", "600", "700"},
@@ -33,9 +34,10 @@ def safe_href(value):
 
 
 class SafeHTML(HTMLParser):
-    def __init__(self):
+    def __init__(self, signature_images=False):
         super().__init__(convert_charrefs=True)
         self.parts, self.stack, self.blocked = [], [], []
+        self.signature_images = signature_images
 
     def handle_starttag(self, tag, attrs):
         if tag in BLOCK:
@@ -50,6 +52,11 @@ class SafeHTML(HTMLParser):
             if href:
                 safe.append(("href", href))
                 safe.append(("rel", "noopener noreferrer"))
+        if tag == "img":
+            source = attrs.get("src") or ""
+            if not re.fullmatch(r"cid:steg-[a-f0-9]{32}@inline", source) and not (self.signature_images and signature_image(source)):
+                return
+            safe.extend([("src", source), ("alt", (attrs.get("alt") or "Image")[:200])])
         if tag in ("td", "th"):
             for name in ("colspan", "rowspan"):
                 val = attrs.get(name) or ""
@@ -101,16 +108,38 @@ class SafeHTML(HTMLParser):
         return "".join(self.parts + [f"</{tag}>" for tag in reversed(self.stack)])
 
 
-def sanitize(value):
+def sanitize(value, signature_images=False):
     if not isinstance(value, str) or len(value) > MAX_HTML or "\x00" in value:
         raise ValueError("Invalid or oversized HTML body.")
-    parser = SafeHTML()
+    parser = SafeHTML(signature_images)
     parser.feed(value)
     parser.close()
     result = parser.result()
     if len(result) > MAX_HTML:
         raise ValueError("Sanitized HTML body is too large.")
     return result
+
+
+def signature_image(source):
+    # Small, verified raster only. No external URL, SVG, or active data MIME.
+    from io import BytesIO
+    from PIL import Image
+    match = re.fullmatch(r"data:(image/png|image/jpeg);base64,([A-Za-z0-9+/=]+)", source or "")
+    if not match or len(match[2]) > 12000:
+        return None
+    try:
+        raw = base64.b64decode(match[2], validate=True)
+        with Image.open(BytesIO(raw)) as image:
+            if image.format != ("PNG" if match[1]=="image/png" else "JPEG") or image.width*image.height>1000000:
+                return None
+            image.verify()
+        return match[1], raw
+    except (ValueError, OSError, SyntaxError, RuntimeError, Image.DecompressionBombError):
+        return None
+
+
+def sanitize_signature(value):
+    return sanitize(value, signature_images=True)
 
 
 def plain_to_html(value):
@@ -128,6 +157,8 @@ class Plain(HTMLParser):
             self.parts.append("\n")
         if tag == "li":
             self.parts.append("• ")
+        if tag == "img":
+            self.parts.append(" [" + (dict(attrs).get("alt") or "Image")[:200] + "]")
         if tag in ("td", "th"):
             self.parts.append(" ")
         if tag == "a":

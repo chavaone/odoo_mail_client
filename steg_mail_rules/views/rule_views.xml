@@ -10,7 +10,7 @@
         <field name="name">steg.mail.rule.form</field><field name="model">steg.mail.rule</field>
         <field name="arch" type="xml">
             <form>
-                <header><button name="action_simulate" type="object" string="Simulate last 100 Inbox messages" class="oe_highlight"/></header>
+                <header><button name="action_simulate" type="object" string="Simulate last 100 Inbox messages" class="oe_highlight"/><button name="action_apply_existing" type="object" string="Apply to last 100 Inbox messages" confirm="Queue this rule for matching existing messages? Existing pending or uncertain jobs are not repeated."/></header>
                 <sheet>
                     <group>
                         <field name="name"/><field name="account_id" readonly="id != False" options="{'no_create':True}"/>

@@ -143,6 +143,34 @@ class Rule(models.Model):
                 "res_model": "steg.mail.message", "view_mode": "list,form",
                 "domain": [("id", "in", hits.ids)], "context": {"search_default_available": 0}}
 
+    def action_apply_existing(self):
+        self.ensure_one()
+        self._assert_owner()
+        account=self.account_id.sudo()
+        if not self.active or not account.rules_enabled:
+            raise UserError(_("Enable this rule and mailbox rule processing first."))
+        if not account._lock():
+            raise UserError(_("Mailbox busy. Try again."))
+        messages = self.env["steg.mail.message"].search([
+            ("account_id","=",account.id),("merged_into_id","=",False),
+            ("location_ids","any",[("folder_id.is_inbox","=",True),("remote_present","=",True),("is_deleted","=",False)])],
+            limit=100, order="message_date desc,id desc")
+        Job=self.env["steg.mail.rule.job"].sudo()
+        key="manual:"+str(self.id)
+        locations=messages.filtered(lambda m:self._match(m)).location_ids.filtered(lambda l:l.remote_present and not l.is_deleted and l.folder_id.is_inbox and l.folder_id.present)
+        # One unambiguous Inbox location per message; each manual rule may
+        # run once per location. Uncertain/claimed jobs are never replayed.
+        by_message={}
+        for loc in locations:
+            by_message.setdefault(loc.message_id.id,[]).append(loc.id)
+        ids=[vals[0] for vals in by_message.values() if len(vals)==1]
+        existing=set(Job.search([("location_id","in",ids),"|",("run_key","=",key),("state","in",["pending","processing","uncertain"])]).location_id.ids)
+        vals=[{"account_id":account.id,"location_id":lid,"manual_rule_id":self.id,"run_key":key} for lid in ids if lid not in existing]
+        if vals:
+            Job.create(vals)
+        return {"type":"ir.actions.client","tag":"display_notification","params":{
+            "title":_("Rule queued"),"message":_("%s existing Inbox messages queued.",len(vals)),"type":"success"}}
+
 
 class Condition(models.Model):
     _name = "steg.mail.rule.condition"

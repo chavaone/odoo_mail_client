@@ -13,7 +13,7 @@ from email.utils import parsedate_to_datetime
 
 MAX_UID = 4294967295
 MAX_HEADER_BYTES = 1024 * 1024
-HEADER_FIELDS = "DATE FROM TO CC REPLY-TO SUBJECT MESSAGE-ID IN-REPLY-TO REFERENCES CONTENT-TYPE"
+HEADER_FIELDS = "DATE FROM TO CC REPLY-TO SUBJECT MESSAGE-ID IN-REPLY-TO REFERENCES CONTENT-TYPE LIST-ID LIST-UNSUBSCRIBE"
 MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 
 
@@ -124,6 +124,7 @@ def parse_list(data):
             "is_inbox": raw.upper() == b"INBOX",
             "is_sent": b"\\sent" in flags,
             "is_archive": b"\\archive" in flags, "is_trash": b"\\trash" in flags,
+            "is_junk": b"\\junk" in flags,
             "is_special": bool(flags & {b"\\sent", b"\\archive", b"\\trash", b"\\drafts", b"\\junk", b"\\all", b"\\flagged"}),
         })
     return folders
@@ -201,6 +202,7 @@ def parse_headers(raw, meta):
         "subject": header("Subject", 1000),
         "email_from": header("From"), "email_to": header("To"), "email_cc": header("Cc"),
         "reply_to": header("Reply-To"), "message_id_header": header("Message-ID"),
+        "list_id": header("List-Id"), "list_unsubscribe": header("List-Unsubscribe"),
         "in_reply_to": header("In-Reply-To"), "references_header": header("References", 16000),
         "message_date": _header_date(header("Date"), meta),
         "size_bytes": int(size.group(1)),

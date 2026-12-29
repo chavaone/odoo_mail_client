@@ -95,3 +95,16 @@ class TestCollaboration(EncryptedMailCase):
         self.assertTrue(self.a._steg_can_eml("reader"))
         self.a.sudo().eml_export="disabled"
         self.assertFalse(self.a._steg_can_eml("manager"))
+
+    def test_thread_preferences_are_private_and_follow_merge(self):
+        self.reader_rpc.mailbox_thread_preference(self.second.id,"pinned",True)
+        self.reader_rpc.mailbox_thread_preference(self.second.id,"muted",True)
+        self.assertTrue(self.reader_rpc.mailbox_message(self.second.id)["pinned"])
+        self.assertFalse(self.editor_rpc.mailbox_message(self.second.id).get("pinned"))
+        with self.assertRaises(AccessError):
+            self.reader_rpc.mailbox_thread_preference(self.secret.id,"pinned",True)
+        self.second.thread_id.sudo()._merge_into(self.first.thread_id.sudo())
+        self.first.invalidate_recordset()
+        self.assertTrue(self.reader_rpc.mailbox_message(self.first.id)["muted"])
+        rows=self.reader_rpc.mailbox_list(mode="pinned")["rows"]
+        self.assertEqual(len(rows),1)

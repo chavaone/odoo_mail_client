@@ -1,6 +1,6 @@
 # STEG Mail — planificación e historial para Odoo 18 Community
 
-La documentación de funcionamiento vigente es README.md. Las entradas anteriores son únicamente el historial del desarrollo; la versión actual está destinada a instalaciones limpias.
+La documentación de funcionamiento vigente es README.md. Las entradas anteriores son únicamente el historial del desarrollo; la versión actual requiere validación en una instalación limpia y una actualización de prueba.
 
 ## V0.1 (18.0.0.1.0): núcleo de consulta, implementado
 - Cuentas IMAP con TLS; permisos por cuenta; descubrimiento y selección de carpetas.
@@ -61,9 +61,16 @@ La documentación de funcionamiento vigente es README.md. Las entradas anteriore
 - Reglas de clasificación local independientes de escritura IMAP; preservación de la cola y de los controles de permisos.
 - Sin cambios de dependencias ni nuevos addons. Validación Odoo/PostgreSQL/OWL y proveedor real pendiente.
 
-## V0.8: integraciones y experiencia
-- Filtros favoritos, guardado automático de borradores y otras integraciones que se prioricen.
-- Conservar el principio de un compositor independiente y el historial bidireccional de chatter.
+## V0.8 (18.0.0.8.0): lector, IMAP, redacción y productividad (implementada para pruebas)
+- Reúne las mejoras de cliente previstas en v0.8 y v0.9, sin recordatorios, posponer, nuevos atajos ni integraciones externas.
+- HTML sanitizado enriquecido, CID, carga HTTPS explícita, impresión, cabeceras y ZIP.
+- Archivo, papelera, Junk, copia, arrastre de mensajes, lectura automática opcional, restauración y carpetas favoritas.
+- Diagnóstico, sincronización y conciliación manual, sondeo del índice, indexación limitada de cuerpos.
+- Compositores múltiples, autoguardado privado, imágenes CID, firmas con logo, avisos y deshacer antes de SMTP.
+- Búsqueda remota multicarpetas paginada, operadores, historial de sesión y filtro por conversación.
+- Fijar, silenciar, listas, acción rápida, ejecución manual de reglas sobre histórico reciente.
+- La sincronización IMAP de borradores privados se reserva para una futura política de privacidad; no se incluye un índice persistente ilimitado. Límites y configuración en README.
+- Validación real de actualización, OWL, LibSass y proveedor pendiente.
 
 ## V1.0: estabilización
 - Pruebas reales con proveedor de correo de STEG, concurrencia, rendimiento y recuperación de errores.
@@ -109,3 +116,13 @@ La v0.6 amplía la productividad y sincronización sin alterar el principio de u
 ## V0.7.6 (18.0.0.7.6): corrección de compilación SCSS
 - Evitar las funciones numéricas `min()` de LibSass con argumentos CSS no numéricos o unidades incompatibles en menú contextual y panel lateral responsive.
 - Pruebas de regresión de las declaraciones y compilación del SCSS cuando LibSass está disponible. Sin cambios de esquema.
+
+## V0.7.7 (18.0.0.7.7): historial de un contacto
+- Incluir `views` explícito en la acción de historial devuelta por RPC al cliente OWL, sin alterar el dominio ni los permisos del historial.
+- Pruebas de contrato de acción y de acceso por buzón. Sin cambios de esquema.
+
+## V0.7.8 (18.0.0.7.8): lista compacta y clasificación por arrastre
+- Asunto destacado, sin extractos ni avatares de relleno; fotos reales de contactos con coincidencia única y permisos.
+- Casillas permanentes y selección común para acciones por lote; configuración personal de la vista.
+- Unificación del panel contextual y arrastre de etiquetas con ámbito de buzón.
+- Incluye la corrección v0.7.7, sin cambios de esquema.

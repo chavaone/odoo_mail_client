@@ -1,3 +1,8 @@
+import base64
+from io import BytesIO
+
+from PIL import Image
+
 from odoo.exceptions import AccessError
 from odoo.tests import tagged
 from odoo.addons.steg_mail.tests.common import EncryptedMailCase
@@ -57,3 +62,32 @@ class TestContactHistory(EncryptedMailCase):
         rows = rpc.mailbox_list(grouped=False, advanced={"contact_id":self.partner.id})["rows"]
         self.assertEqual([row["id"] for row in rows], [self.ma.id])
         self.assertIn(self.partner.id, [r["id"] for r in rpc.mailbox_contact_search("ada@example.invalid")])
+
+    def test_history_action_can_be_consumed_directly_by_owl(self):
+        rpc = self.env["steg.mail.message"].with_user(self.reader)
+        contact = self.partner.with_user(self.reader)
+        expected = contact.action_steg_mail_history()
+        action = rpc.mailbox_partner_history(self.ma.id, contact.id)
+        self.assertEqual(action, expected)
+        self.assertEqual(action["type"], "ir.actions.act_window")
+        self.assertEqual(action["res_model"], "steg.mail.message")
+        self.assertEqual(action["views"], [(False, "list"), (False, "form")])
+        self.assertEqual(action["target"], "current")
+        self.assertEqual(rpc.search(action["domain"]).ids, [self.ma.id])
+        with self.assertRaises(AccessError):
+            rpc.mailbox_partner_history(self.ma.id, self.other.id)
+        with self.assertRaises(AccessError):
+            rpc.mailbox_partner_history(self.mb.id, contact.id)
+
+    def test_list_avatars_only_for_unique_readable_real_photos(self):
+        rpc = self.env["steg.mail.message"].with_user(self.reader)
+        def row():
+            return next(row for row in rpc.mailbox_list(mode="all", grouped=False)["rows"]
+                        if row["id"] == self.ma.id)
+        self.assertFalse(row().get("avatar_from_id"))
+        image = BytesIO()
+        Image.new("RGB", (32, 32), "red").save(image, format="PNG")
+        self.partner.image_1920 = base64.b64encode(image.getvalue())
+        self.assertEqual(row()["avatar_from_id"], self.partner.id)
+        self.env["res.partner"].create({"name": "Duplicate", "email": "ada@example.invalid", "active": False})
+        self.assertFalse(row().get("avatar_from_id"))

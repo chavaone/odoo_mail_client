@@ -134,3 +134,18 @@ class TestOWLTemplates(TestCase):
         self.assertFalse(xpath(reader, ".//section[hasclass('steg-mail-attachments')]"))
         self.assertEqual(len(xpath(reader, ".//section[@t-foreach='readerParts']")), 1)
         self.assertEqual(len(xpath(mailbox, "//div[hasclass('steg-mail-context-imap')]/t[@t-if='contextCanRemote']")), 1)
+
+    def test_compact_list_and_uniform_info_panels(self):
+        templates, _extensions = read_templates()
+        mailbox = templates["steg_mail.MailClient"]
+        listing = xpath(mailbox, "//section[hasclass('steg-mail-list-panel')]")[0]
+        self.assertFalse(xpath(listing, ".//*[@t-esc='row.snippet or row.account']"))
+        self.assertFalse(xpath(listing, ".//*[hasclass('steg-mail-row-menu')]"))
+        self.assertFalse(xpath(listing, ".//*[@t-on-click='toggleThreads' or @t-on-click='toggleLocalSelect']"))
+        self.assertEqual(len(xpath(listing, ".//input[hasclass('steg-mail-row-checkbox') and not(@t-if)]")), 1)
+        self.assertEqual(len(xpath(listing, ".//img[hasclass('steg-mail-contact-avatar') and @t-if='avatarUrl']")), 1)
+        self.assertTrue(xpath(listing, ".//*[@t-on-drop='ev=>this.dropLabel(ev,row)']"))
+        self.assertTrue(xpath(mailbox, ".//*[@t-on-dragstart='ev=>this.startLabelDrag(ev,account,tag)']"))
+        self.assertTrue(xpath(mailbox, ".//section[hasclass('steg-mail-attachments','steg-mail-info-section')]"))
+        self.assertTrue(xpath(templates["steg_mail.NotePanel"], ".//section[hasclass('steg-mail-info-section')]"))
+        self.assertIn("steg_mail.MailSettingsDialog", templates)

@@ -48,14 +48,14 @@
         </Dialog>
     </t>
     <t t-name="steg_mail.NotePanel">
-        <section class="border rounded p-3 mt-3">
-            <div class="d-flex align-items-center mb-2">
-                <h3 class="h6 mb-0 flex-grow-1"><i class="fa fa-sticky-note-o"/> Internal notes</h3>
+        <section class="steg-mail-info-section">
+            <div class="steg-mail-info-heading">
+                <i class="fa fa-sticky-note-o"/><strong>Internal notes</strong>
                 <button class="btn btn-sm btn-outline-secondary" title="Refresh notes" t-on-click="()=>this.load()" t-att-disabled="state.busy"><i class="fa fa-refresh"/></button>
             </div>
             <div class="small text-muted mb-2">Visible only to authorized mailbox members. Never sent to email recipients or chatter.</div>
             <div t-if="!state.rows.length" class="small text-muted">No notes yet.</div>
-            <div t-foreach="state.rows" t-as="note" t-key="note.id" class="border rounded p-2 mb-2 bg-light">
+            <div t-foreach="state.rows" t-as="note" t-key="note.id" class="steg-mail-info-item">
                 <div class="d-flex gap-2 align-items-center flex-wrap">
                     <strong t-esc="note.author"/><small class="text-muted flex-grow-1" t-esc="note.date"/>
                     <small t-if="note.edited" class="text-muted">Edited</small>
@@ -93,6 +93,90 @@
             <button t-if="state.id" class="btn btn-sm btn-link" t-on-click="clear">Create new instead</button>
             <div t-if="state.error" class="alert alert-warning mt-2" t-esc="state.error"/>
             <t t-set-slot="footer"><button class="btn btn-primary" t-on-click="save" t-att-disabled="state.busy or !state.name.trim()">Save current search</button><button class="btn btn-secondary" t-on-click="props.close">Close</button></t>
+        </Dialog>
+    </t>
+    <t t-name="steg_mail.MailSettingsDialog">
+        <Dialog title="title" size="'md'">
+            <label class="form-label fw-semibold">Default message list</label>
+            <div class="form-check">
+                <input class="form-check-input" type="radio" name="steg_mail_grouping" id="steg_mail_group_thread" t-att-checked="state.grouped" t-on-change="()=>this.chooseGrouping(true)"/>
+                <label class="form-check-label" for="steg_mail_group_thread">Conversations</label>
+            </div>
+            <div class="form-check">
+                <input class="form-check-input" type="radio" name="steg_mail_grouping" id="steg_mail_group_message" t-att-checked="!state.grouped" t-on-change="()=>this.chooseGrouping(false)"/>
+                <label class="form-check-label" for="steg_mail_group_message">Individual messages</label>
+            </div>
+            <div class="small text-muted mt-2">Saved in this browser. Saved searches keep their own view; remote searches show individual messages.</div>
+            <div t-if="props.canWrite" class="mt-3"><label class="form-label fw-semibold">Quick action on selected messages</label>
+                <select class="form-select" t-model="state.quick"><option value="">None</option><option value="archive">Archive</option><option value="trash">Trash</option><option value="read">Mark read</option><option value="star">Star</option></select>
+            </div>
+            <div t-if="state.accounts.length" class="mt-3"><strong>Mailbox order</strong>
+                <div t-foreach="state.accounts" t-as="a" t-key="a.id" class="d-flex align-items-center gap-2 py-1">
+                    <span class="flex-grow-1" t-esc="a.name"/><button class="btn btn-sm btn-outline-secondary" t-att-disabled="!a_index" t-on-click="()=>this.moveItem('accounts',a_index,-1)"><i class="fa fa-chevron-up"/></button>
+                    <button class="btn btn-sm btn-outline-secondary" t-att-disabled="a_index===state.accounts.length-1" t-on-click="()=>this.moveItem('accounts',a_index,1)"><i class="fa fa-chevron-down"/></button>
+                </div>
+            </div>
+            <div t-if="state.folders.length" class="mt-3"><strong>Favorite folder order</strong>
+                <div t-foreach="state.folders" t-as="f" t-key="f.id" class="d-flex align-items-center gap-2 py-1">
+                    <span class="flex-grow-1" t-esc="f.name"/><button class="btn btn-sm btn-outline-secondary" t-att-disabled="!f_index" t-on-click="()=>this.moveItem('folders',f_index,-1)"><i class="fa fa-chevron-up"/></button>
+                    <button class="btn btn-sm btn-outline-secondary" t-att-disabled="f_index===state.folders.length-1" t-on-click="()=>this.moveItem('folders',f_index,1)"><i class="fa fa-chevron-down"/></button>
+                </div>
+            </div>
+            <button t-if="props.canConfigure" class="btn btn-link p-0 mt-3" t-on-click="configure">Configure accounts</button>
+            <t t-set-slot="footer">
+                <button class="btn btn-primary" t-on-click="save">Save</button>
+                <button class="btn btn-secondary" t-on-click="props.close">Cancel</button>
+            </t>
+        </Dialog>
+    </t>
+    <t t-name="steg_mail.MailTextDialog">
+        <Dialog title="props.title" size="'lg'">
+            <pre class="small text-wrap" style="max-height:70vh;overflow:auto" t-esc="props.text"/>
+            <t t-set-slot="footer"><button class="btn btn-secondary" t-on-click="props.close">Close</button></t>
+        </Dialog>
+    </t>
+    <t t-name="steg_mail.RemoteSearchDialog">
+        <Dialog title="'Search on mail server'" size="'md'">
+            <select class="form-select mb-2" t-on-change="changeAccount">
+                <option t-foreach="props.accounts" t-as="a" t-key="a.id" t-att-value="a.id" t-att-selected="state.accountId===a.id" t-esc="a.name"/>
+            </select>
+            <p class="small text-muted">Select up to five folders in one mailbox. Results are paginated by folder and newest UID.</p>
+            <div style="max-height:50vh;overflow:auto">
+                <label t-foreach="folders" t-as="f" t-key="f.id" class="d-flex gap-2 align-items-center py-1">
+                    <input type="checkbox" class="form-check-input" t-att-checked="state.ids.includes(f.id)" t-att-disabled="state.ids.length===5 and !state.ids.includes(f.id)" t-on-change="ev=>this.toggle(f.id,ev.target.checked)"/>
+                    <span t-esc="f.name"/>
+                </label>
+            </div>
+            <t t-set-slot="footer">
+                <button class="btn btn-primary" t-att-disabled="!state.ids.length" t-on-click="search">Search</button>
+                <button class="btn btn-secondary" t-on-click="props.close">Cancel</button>
+            </t>
+        </Dialog>
+    </t>
+    <t t-name="steg_mail.SyncDialog">
+        <Dialog title="props.account.name" size="'lg'">
+            <div t-if="state.data">
+                <div class="d-flex gap-2 align-items-center flex-wrap mb-2">
+                    <strong>Synchronization</strong><span class="badge text-bg-light" t-esc="state.data.status"/>
+                    <span class="text-muted small">Since <t t-esc="state.data.since"/> · <t t-esc="state.data.last_sync"/></span>
+                    <button class="btn btn-primary btn-sm ms-auto" t-if="props.account.can_sync" t-att-disabled="state.busy or !state.data.enabled" t-on-click="()=>this.sync()">Synchronize now</button>
+                </div>
+                <div t-if="state.busy" class="small text-muted"><i class="fa fa-spinner fa-spin"/> Synchronizing bounded batch...</div>
+                <div t-if="state.result" class="alert alert-info py-2" t-esc="state.result"/>
+                <div class="table-responsive">
+                    <table class="table table-sm">
+                        <thead><tr><th>Folder</th><th>Last sync</th><th>Pending (estimate)</th><th>Retries</th><th/></tr></thead>
+                        <tbody><tr t-foreach="state.data.folders" t-as="f" t-key="f.id">
+                            <td><strong t-esc="f.name"/><div class="small text-muted" t-if="!f.enabled">Not synchronized</div><div t-if="f.error" class="small text-warning">Check synchronization log</div></td>
+                            <td><span t-esc="f.last_sync"/><div t-if="f.backfill" class="small text-muted">History pending</div></td>
+                            <td t-esc="f.pending"/><td t-esc="f.retry"/>
+                            <td><button t-if="state.data.can_repair and f.enabled" class="btn btn-sm btn-outline-secondary" t-att-disabled="state.busy" t-on-click="()=>this.sync(f.id)">Reconcile</button></td>
+                        </tr></tbody>
+                    </table>
+                </div>
+            </div>
+            <div t-if="state.error" class="alert alert-warning" t-esc="state.error"/>
+            <t t-set-slot="footer"><button class="btn btn-secondary" t-on-click="props.close">Close</button></t>
         </Dialog>
     </t>
 </templates>

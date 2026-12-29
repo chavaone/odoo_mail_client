@@ -107,6 +107,22 @@ class Outbox(models.Model):
         tz = pytz.timezone(self.env.user.tz or "UTC")
         return pytz.UTC.localize(value).astimezone(tz).strftime("%Y-%m-%dT%H:%M")
 
+    def _verify_inline_images(self, values):
+        from io import BytesIO
+        from PIL import Image
+        formats = {"image/png":"PNG", "image/jpeg":"JPEG", "image/gif":"GIF", "image/webp":"WEBP"}
+        for item in values["attachments"]:
+            if not item.get("cid"):
+                continue
+            try:
+                raw = base64.b64decode(item["data"], validate=True)
+                with Image.open(BytesIO(raw)) as image:
+                    if image.format != formats[item["mimetype"]] or image.width * image.height > 10000000 or max(image.width,image.height)>6000:
+                        raise ValueError
+                    image.verify()
+            except (OSError, ValueError, SyntaxError, RuntimeError, Image.DecompressionBombError):
+                raise outgoing.ComposeError("Invalid or oversized inline image.") from None
+
     @api.model
     def draft_save(self, account_id, token, data, mode="new", source_id=False, target=None, queue=False,
                    scheduled_at=False, expected_revision=False):
@@ -138,7 +154,8 @@ class Outbox(models.Model):
             raise UserError(_("A scheduled time requires queueing the email."))
         schedule = self._schedule_utc(scheduled_at)
         try:
-            values = outgoing.normalized(data, require_recipient=queue)
+            values = outgoing.normalized(data, require_recipient=queue, max_attachment_bytes=account.sudo().smtp_attachment_limit_mb * 1024 * 1024)
+            self._verify_inline_images(values)
         except outgoing.ComposeError as exc:
             raise UserError(str(exc)) from None
         # Serialize duplicate clicks and client retries by token/account.
@@ -174,11 +191,11 @@ class Outbox(models.Model):
             try:
                 raw, sender, recipients = outgoing._build_normalized(account.email, values, references=refs, in_reply_to=reply,
                                                            send_date=schedule.replace(tzinfo=timezone.utc) if schedule else None)
-                if len(raw) > 8 * 1024 * 1024:
-                    raise outgoing.ComposeError("Encoded mail exceeds 8 MB.")
+                if len(raw) > 30 * 1024 * 1024:
+                    raise outgoing.ComposeError("Encoded mail exceeds 30 MB.")
             except outgoing.ComposeError as exc:
                 raise UserError(str(exc)) from None
-            vals.update(state="queued", scheduled_at=schedule, raw=base64.b64encode(raw), envelope_from=sender, envelope_to=recipients)
+            vals.update(state="queued", scheduled_at=schedule, defer_until=fields.Datetime.now()+timedelta(seconds=account.sudo().smtp_undo_seconds) if not schedule else False, raw=base64.b64encode(raw), envelope_from=sender, envelope_to=recipients)
         if record:
             record.write(vals)
         else:
@@ -218,6 +235,17 @@ class Outbox(models.Model):
             raise UserError(_("Only drafts and queued mail can be cancelled."))
         row.write({"state": "cancelled", "revision": row.revision + 1})
         return True
+
+    @api.model
+    def draft_undo(self, draft_id):
+        row = self._owned(draft_id)
+        self.env.cr.execute("SELECT id FROM steg_mail_outbox WHERE id=%s FOR UPDATE", (row.id,))
+        row.invalidate_recordset(["state", "scheduled_at", "revision", "defer_until"])
+        if row.state != "queued" or row.scheduled_at or not row.defer_until or row.defer_until <= fields.Datetime.now():
+            raise UserError(_("The undo window has expired or sending has started."))
+        row.write({"state":"draft", "defer_until":False, "raw":False, "envelope_from":False, "envelope_to":False,
+                   "revision":row.revision+1})
+        return row.id
 
     @api.model
     def _cron_send(self):

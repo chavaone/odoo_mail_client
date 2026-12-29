@@ -26,7 +26,7 @@ class BulkLine(models.Model):
     source_folder_id = fields.Many2one("steg.mail.folder", required=True, ondelete="restrict")
     uid = fields.Char(required=True)
     uidvalidity = fields.Char(required=True)
-    operation = fields.Selection([("Seen", "Read"), ("Flagged", "Star"), ("MOVE", "Move")], required=True)
+    operation = fields.Selection([("Seen", "Read"), ("Flagged", "Star"), ("MOVE", "Move"), ("COPY", "Copy")], required=True)
     flag_value = fields.Boolean()
     destination_id = fields.Many2one("steg.mail.folder", ondelete="restrict")
     state = fields.Selection([("pending", "Queued"), ("processing", "Claimed"), ("done", "Done"),
@@ -53,7 +53,7 @@ class BulkLine(models.Model):
                 or loc.folder_id.uidvalidity != self.uidvalidity):
             raise UserError(_("Permission or indexed source changed; no action performed."))
         Message._client_record(self.message_id.id, editing=True)
-        if self.operation == "MOVE" and (not self.destination_id.present or not self.destination_id.selectable
+        if self.operation in ("MOVE", "COPY") and (not self.destination_id.present or not self.destination_id.selectable
                 or self.destination_id.account_id != account or self.destination_id == loc.folder_id):
             raise UserError(_("Destination unavailable; no action performed."))
 
@@ -76,6 +76,9 @@ class BulkLine(models.Model):
                 writer.move(uid, self.destination_id.wire_key)
                 loc.remote_present = False
                 # Prioritize the destination for normal indexing if enabled.
+                self.destination_id.last_attempt = False
+            elif self.operation == "COPY":
+                writer.copy(uid, self.destination_id.wire_key)
                 self.destination_id.last_attempt = False
             else:
                 flags = writer.flag(uid, previous, self.operation, self.flag_value)
@@ -150,7 +153,7 @@ class BulkClient(models.Model):
         if not isinstance(message_ids, list) or not 1 <= len(message_ids) <= 100 or any(
                 type(mid) is not int or mid <= 0 for mid in message_ids):
             raise UserError(_("Select between 1 and 100 individual messages."))
-        if operation not in ("Seen", "Flagged", "MOVE", "archive", "trash"):
+        if operation not in ("Seen", "Flagged", "MOVE", "COPY", "archive", "trash", "junk", "restore"):
             raise UserError(_("Unsupported bulk operation."))
         if operation in ("Seen", "Flagged") and type(value) is not bool:
             raise UserError(_("Invalid flag value."))
@@ -158,7 +161,7 @@ class BulkClient(models.Model):
             raise UserError(_("IMAP operations are disabled in this database."))
         accounts = self._client_editable_accounts()
         source = self._client_folder(source_folder_id, accounts) if source_folder_id is not False else False
-        destination = self._client_folder(value, accounts) if operation == "MOVE" else False
+        destination = self._client_folder(value, accounts) if operation in ("MOVE", "COPY") else False
         batch = uuid.uuid4().hex
         accepted, skipped, used = [], [], set()
         authorized = self.search([("id", "in", list(set(message_ids))), ("account_id", "in", accounts.ids)])
@@ -188,15 +191,21 @@ class BulkClient(models.Model):
                 target = destination
                 if operation in ("archive", "trash"):
                     target = account.imap_archive_folder_id if operation == "archive" else account.imap_trash_folder_id
-                if operation in ("MOVE", "archive", "trash"):
-                    if (not target or target.account_id != account or not target.present or not target.selectable
+                if operation == "junk":
+                    target = account.folder_ids.filtered(lambda f:f.present and f.selectable and f.is_junk)
+                if operation == "restore":
+                    if not (loc.folder_id.is_trash or loc.folder_id.is_junk or loc.folder_id == account.imap_trash_folder_id):
+                        raise UserError(_("Restore is only available from Trash or Junk."))
+                    target = account.folder_ids.filtered(lambda f:f.present and f.selectable and f.is_inbox)
+                if operation in ("MOVE", "COPY", "archive", "trash", "junk", "restore"):
+                    if (len(target) != 1 or target.account_id != account or not target.present or not target.selectable
                             or target == loc.folder_id):
                         raise UserError(_("Destination missing, unavailable, or outside this mailbox."))
                 accepted.append({
                     "batch_key": batch, "owner_id": self.env.uid, "account_id": account.id,
                     "message_id": message.id, "location_id": loc.id, "source_folder_id": loc.folder_id.id,
                     "uid": loc.uid, "uidvalidity": loc.uidvalidity,
-                    "operation": "MOVE" if target else operation,
+                    "operation": ("COPY" if operation == "COPY" else "MOVE") if target else operation,
                     "flag_value": value if operation in ("Seen", "Flagged") else False,
                     "destination_id": target.id if target else False,
                 })
@@ -223,3 +232,22 @@ class BulkClient(models.Model):
                     (_("Star") if r.flag_value else _("Remove star"))),
                  "state": r.state, "diagnostic": r.diagnostic or "", "destination": r.destination_id.name or ""}
                 for r in rows]
+
+    @api.model
+    def mailbox_thread_mark(self, message_ids, seen, source_folder_id=False):
+        if not isinstance(message_ids, list) or not 1 <= len(message_ids) <= 100 or type(seen) is not bool:
+            raise UserError(_("Invalid conversation selection."))
+        records = self.browse()
+        for mid in message_ids:
+            records |= self._client_record(mid, editing=True)
+        domain = [("account_id","in",records.account_id.ids),("thread_id","in",records.thread_id.ids),
+                  ("merged_into_id","=",False),("remote_available","=",True)]
+        if source_folder_id:
+            folder = self._client_folder(source_folder_id,self._client_editable_accounts())
+            domain.append(("location_ids","any",[("folder_id","=",folder.id),("remote_present","=",True),("is_deleted","=",False)]))
+        messages=self.search(domain,limit=101)
+        if len(messages)>100:
+            raise UserError(_("More than 100 remote messages in these conversations. Select a smaller batch."))
+        if not messages:
+            return {"batch":False,"queued":0,"skipped":[]}
+        return self.mailbox_bulk_enqueue(messages.ids,"Seen",seen,source_folder_id)

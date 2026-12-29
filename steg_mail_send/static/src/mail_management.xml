@@ -5,19 +5,20 @@
             <div class="fw-semibold mb-2" t-esc="props.account.name"/>
             <label class="form-label">Operation</label>
             <select class="form-select mb-2" t-on-change="changeOperation" t-att-disabled="state.busy or state.uncertain">
-                <option value="create">Create folder</option><option value="rename">Rename folder</option>
+                <option value="create">Create folder</option><option value="rename">Rename folder</option><option t-if="props.account.can_delete_folders" value="delete">Delete empty folder</option>
             </select>
-            <label class="form-label"><t t-if="state.operation === 'create'">Parent folder</t><t t-else="">Folder to rename</t></label>
+            <label class="form-label"><t t-if="state.operation === 'create'">Parent folder</t><t t-elif="state.operation === 'delete'">Folder to delete</t><t t-else="">Folder to rename</t></label>
             <select class="form-select mb-2" t-on-change="changeFolder" t-att-disabled="state.busy or state.uncertain">
                 <option value="0" t-att-selected="!state.folderId"><t t-if="state.operation === 'create'">Mailbox root</t><t t-else="">Select a folder</t></option>
                 <option t-foreach="sourceFolders" t-as="f" t-key="f.id" t-att-value="f.id" t-att-selected="state.folderId===f.id" t-esc="f.name"/>
             </select>
-            <label class="form-label">New folder name (one level)</label>
+            <label class="form-label"><t t-if="state.operation==='delete'">Type the exact full folder name</t><t t-else="">New folder name (one level)</t></label>
             <input class="form-control mb-2" t-model="state.name" maxlength="160" t-att-disabled="state.busy or state.uncertain"/>
-            <div class="small text-muted">Changes are performed on the IMAP server. Special folders cannot be renamed. No folder deletion.</div>
+            <div class="small text-muted">Changes are performed on the IMAP server. Special folders cannot be renamed or deleted. Only empty leaf folders may be deleted.</div>
+            <div t-if="state.operation==='delete'" class="alert alert-warning mt-2">Ensure no other mail client or delivery rule is writing to this folder: IMAP cannot atomically verify emptiness and delete.</div>
             <div t-if="state.error" class="alert alert-warning mt-2" t-esc="state.error"/>
             <t t-set-slot="footer">
-                <button class="btn btn-primary" t-on-click="save" t-att-disabled="state.busy or state.uncertain or !state.name.trim() or (state.operation === 'rename' and !state.folderId)">Apply</button>
+                <button class="btn btn-primary" t-on-click="save" t-att-disabled="state.busy or state.uncertain or !state.name.trim() or (state.operation !== 'create' and !state.folderId)">Apply</button>
                 <button class="btn btn-secondary" t-on-click="props.close" t-att-disabled="state.busy">Close</button>
             </t>
         </Dialog>
@@ -50,41 +51,23 @@
             <button t-if="account.can_manage_folders" class="steg-mail-icon-button" title="Manage IMAP folders" t-on-click="() => this.openFolderManagement(account)"><i class="fa fa-folder-open-o"/></button>
         </xpath>
         <xpath expr="//div[hasclass('steg-mail-list-toolbar')]" position="inside">
-            <button t-if="canBulk and !state.localSelect" class="steg-mail-mode-toggle" t-on-click="toggleSelection" t-att-disabled="state.listBusy or bulk.busy" t-att-aria-pressed="state.bulkMode"><i class="fa fa-check-square-o"/> <span t-if="state.bulkMode">Exit selection</span><span t-else="">Select</span></button>
             <button class="steg-mail-icon-button" t-if="canBulk" t-on-click="openBulkHistory" title="Bulk operation history"><i class="fa fa-history"/></button>
         </xpath>
-        <xpath expr="//div[hasclass('steg-mail-list-toolbar')]" position="after">
-            <div t-if="state.bulkMode" class="border rounded p-2 mt-2">
-                <div class="d-flex align-items-center flex-wrap gap-2 mb-1">
-                    <button class="btn btn-sm btn-outline-secondary" t-on-click="selectPage" t-att-disabled="!bulkSelectableRows.length or bulk.busy">Select / clear page</button>
-                    <span class="small"><t t-esc="state.selectedRows.length"/> selected messages</span>
-                </div>
-                <div class="d-flex flex-wrap gap-1">
-                    <select class="form-select form-select-sm w-auto" t-on-change="changeBulkOperation" t-att-disabled="bulk.busy">
-                        <option value="read" t-att-selected="bulk.operation==='read'">Mark read</option>
-                        <option value="unread" t-att-selected="bulk.operation==='unread'">Mark unread</option>
-                        <option value="star" t-att-selected="bulk.operation==='star'">Star</option>
-                        <option value="unstar" t-att-selected="bulk.operation==='unstar'">Remove star</option>
-                        <option value="move" t-att-selected="bulk.operation==='move'">Move to folder</option>
-                        <option value="archive" t-att-selected="bulk.operation==='archive'">Archive</option>
-                        <option value="trash" t-att-selected="bulk.operation==='trash'">Move to Trash</option>
-                    </select>
-                    <select t-if="bulk.operation==='move'" class="form-select form-select-sm w-auto" t-on-change="changeBulkDestination" t-att-disabled="bulk.busy">
-                        <option value="0">Destination</option>
-                        <option t-foreach="bulkDestinations" t-as="f" t-key="f.id" t-att-value="f.id" t-att-selected="bulk.destination===f.id" t-esc="f.name"/>
-                    </select>
-                    <button class="btn btn-sm btn-primary" t-on-click="confirmBulk" t-att-disabled="bulk.busy or !state.selectedRows.length or (bulk.operation==='move' and !bulkDestinations.some(f=>f.id===bulk.destination))">Apply</button>
-                </div>
-                <div class="small text-muted mt-1">Current folder or one unique remote location. Archive/Trash require configured folders.</div>
-                <div t-if="bulk.error" class="small text-warning" t-esc="bulk.error"/>
-            </div>
+        <xpath expr="//div[hasclass('steg-mail-selection-toolbar')]" position="inside">
+            <button t-if="quickActionAvailable" class="steg-mail-mode-toggle" t-on-click="runQuickAction" title="Apply configured quick action to visible selected messages">
+                <i class="fa fa-bolt"/> <t t-esc="quickActionLabel"/>
+            </button>
         </xpath>
         <xpath expr="//div[hasclass('steg-mail-context-imap')]" position="inside">
             <t t-if="contextCanRemote">
                 <div class="steg-mail-menu-section">IMAP actions</div>
-                <div t-if="state.grouped and !state.remote" class="small text-muted px-2 pb-1">One visible message per conversation. Use Messages to select individual emails.</div>
+                <div t-if="state.grouped and !state.remote" class="small text-muted px-2 pb-1">One visible message per conversation. Choose individual messages in Mail settings to select specific emails.</div>
                 <button class="steg-mail-menu-action" t-on-click="()=>this.contextImap('read')"><i class="fa fa-envelope-open-o"/> Mark read</button>
                 <button class="steg-mail-menu-action" t-on-click="()=>this.contextImap('unread')"><i class="fa fa-envelope-o"/> Mark unread</button>
+                <t t-if="state.grouped and !state.remote">
+                    <button class="steg-mail-menu-action" t-on-click="()=>this.contextThreadMark(true)"><i class="fa fa-check-square-o"/> Mark conversations read</button>
+                    <button class="steg-mail-menu-action" t-on-click="()=>this.contextThreadMark(false)"><i class="fa fa-square-o"/> Mark conversations unread</button>
+                </t>
                 <button class="steg-mail-menu-action" t-on-click="()=>this.contextImap('star')"><i class="fa fa-star"/> Star</button>
                 <button class="steg-mail-menu-action" t-on-click="()=>this.contextImap('unstar')"><i class="fa fa-star-o"/> Remove star</button>
                 <div t-if="contextMoveFolders.length" class="steg-mail-menu-fields">
@@ -94,6 +77,15 @@
                         <option t-foreach="contextMoveFolders" t-as="folder" t-key="folder.id" t-att-value="folder.id" t-esc="folder.name"/>
                     </select>
                 </div>
+                <div t-if="contextMoveFolders.length" class="steg-mail-menu-fields">
+                    <label>Copy to folder</label>
+                    <select class="form-select form-select-sm" t-on-change="ev=>ev.target.value and this.contextImap('copy',Number(ev.target.value))">
+                        <option value="">Destination</option>
+                        <option t-foreach="contextMoveFolders" t-as="folder" t-key="folder.id" t-att-value="folder.id" t-esc="folder.name"/>
+                    </select>
+                </div>
+                <button class="steg-mail-menu-action" t-on-click="()=>this.contextImap('junk')"><i class="fa fa-ban"/> Move to Junk</button>
+                <button class="steg-mail-menu-action" t-on-click="()=>this.contextImap('restore')"><i class="fa fa-undo"/> Restore to Inbox</button>
                 <button class="steg-mail-menu-action" t-on-click="()=>this.contextImap('archive')"><i class="fa fa-archive"/> Archive</button>
                 <button class="steg-mail-menu-action" t-on-click="()=>this.contextImap('trash')"><i class="fa fa-trash-o"/> Move to Trash</button>
             </t>

@@ -1,7 +1,7 @@
 {
     "name": "STEG Mail - Reply Templates",
     "summary": "Private, mailbox and shared rich-text response templates with safe variables",
-    "version": "18.0.0.7.6",
+    "version": "18.0.0.8.0",
     "author": "STEG",
     "license": "AGPL-3",
     "category": "Productivity",

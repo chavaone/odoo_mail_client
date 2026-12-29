@@ -62,6 +62,7 @@ msgstr "No tienes buzones autorizados."
 #. module: steg_mail
 #: code:addons/steg_mail/static/src/mail_client.xml:0
 #: code:addons/steg_mail/static/src/mail_client.js:0
+#: code:addons/steg_mail/static/src/collaboration.xml:0
 msgid "Configure accounts"
 msgstr "Configurar cuentas"
 
@@ -122,6 +123,7 @@ msgstr "Buscar en el servidor de correo"
 #. module: steg_mail
 #: code:addons/steg_mail/static/src/mail_client.xml:0
 #: code:addons/steg_mail/static/src/mail_client.js:0
+#: code:addons/steg_mail/static/src/collaboration.xml:0
 msgid "Conversations"
 msgstr "Conversaciones"
 
@@ -356,3 +358,206 @@ msgstr "No hay acciones de edición disponibles para esta selección."
 #: code:addons/steg_mail/static/src/mail_client.xml:0
 msgid "Close"
 msgstr "Cerrar"
+
+#. module: steg_mail
+#: code:addons/steg_mail/static/src/collaboration.js:0
+msgid "Mail settings"
+msgstr "Configuración del correo"
+
+#. module: steg_mail
+#: code:addons/steg_mail/static/src/collaboration.xml:0
+msgid "Default message list"
+msgstr "Vista predeterminada de la lista de correo"
+
+#. module: steg_mail
+#: code:addons/steg_mail/static/src/collaboration.xml:0
+msgid "Individual messages"
+msgstr "Mensajes individuales"
+
+#. module: steg_mail
+#: code:addons/steg_mail/static/src/collaboration.xml:0
+msgid "Saved in this browser. Saved searches keep their own view; remote searches show individual messages."
+msgstr "Se guarda en este navegador. Las búsquedas guardadas conservan su vista; las búsquedas remotas muestran mensajes individuales."
+
+#. module: steg_mail
+#: code:addons/steg_mail/static/src/collaboration.xml:0
+msgid "Save"
+msgstr "Guardar"
+
+#. module: steg_mail
+#: code:addons/steg_mail/static/src/collaboration.xml:0
+msgid "Cancel"
+msgstr "Cancelar"
+
+#. module: steg_mail
+#: code:addons/steg_mail/static/src/mail_client.xml:0
+msgid "Select / clear page"
+msgstr "Seleccionar / desmarcar página"
+
+#. module: steg_mail
+#: code:addons/steg_mail/static/src/mail_client.xml:0
+msgid "selected"
+msgstr "seleccionados"
+
+#. module: steg_mail
+#: code:addons/steg_mail/static/src/mail_client.xml:0
+msgid "Actions"
+msgstr "Acciones"
+
+#. module: steg_mail
+#: code:addons/steg_mail/static/src/mail_client.xml:0
+msgid "Sender"
+msgstr "Remitente"
+
+#. module: steg_mail
+#: code:addons/steg_mail/static/src/mail_client.xml:0
+msgid "Preview attachment"
+msgstr "Previsualizar adjunto"
+
+#. module: steg_mail
+#: code:addons/steg_mail/static/src/mail_client.xml:0
+msgid "Download attachment"
+msgstr "Descargar adjunto"
+
+#. module: steg_mail
+#: code:addons/steg_mail/static/src/mail_client.js:0
+msgid "Labels can only be applied to editable messages in the same mailbox."
+msgstr "Las etiquetas solo se pueden aplicar a mensajes editables del mismo buzón."
+
+#. module: steg_mail
+#: code:addons/steg_mail/static/src/mail_client.js:0
+msgid "Label applied."
+msgstr "Etiqueta aplicada."
+
+#. module: steg_mail
+#: code:addons/steg_mail/static/src/mail_client.js:0
+#: code:addons/steg_mail/static/src/mail_client.xml:0
+msgid "Pinned"
+msgstr "Fijadas"
+
+#. module: steg_mail
+#: code:addons/steg_mail/static/src/mail_client.xml:0
+msgid "Muted"
+msgstr "Silenciada"
+
+#. module: steg_mail
+#: code:addons/steg_mail/static/src/mail_client.js:0
+#: code:addons/steg_mail/static/src/collaboration.xml:0
+#: code:addons/steg_mail/static/src/mail_client.xml:0
+msgid "Archive"
+msgstr "Archivados"
+
+#. module: steg_mail
+#: code:addons/steg_mail/static/src/mail_client.js:0
+#: code:addons/steg_mail/static/src/collaboration.xml:0
+#: code:addons/steg_mail/static/src/mail_client.xml:0
+msgid "Trash"
+msgstr "Papelera"
+
+#. module: steg_mail
+#: code:addons/steg_mail/static/src/mail_client.js:0
+#: code:addons/steg_mail/static/src/mail_client.xml:0
+msgid "Junk"
+msgstr "Correo no deseado"
+
+#. module: steg_mail
+#: code:addons/steg_mail/static/src/collaboration.xml:0
+msgid "Quick action on selected messages"
+msgstr "Acción rápida sobre los mensajes seleccionados"
+
+#. module: steg_mail
+#: code:addons/steg_mail/static/src/collaboration.xml:0
+msgid "Search on mail server"
+msgstr "Buscar en el servidor de correo"
+
+#. module: steg_mail
+#: code:addons/steg_mail/static/src/mail_client.js:0
+msgid "Server search"
+msgstr "Búsqueda en servidor"
+
+#. module: steg_mail
+#: code:addons/steg_mail/static/src/collaboration.xml:0
+msgid "Synchronize now"
+msgstr "Sincronizar ahora"
+
+#. module: steg_mail
+#: code:addons/steg_mail/static/src/collaboration.xml:0
+msgid "Reconcile"
+msgstr "Conciliar"
+
+#. module: steg_mail
+#: code:addons/steg_mail/static/src/mail_client.xml:0
+msgid "Synchronization diagnostics"
+msgstr "Diagnóstico de sincronización"
+
+#. module: steg_mail
+#: code:addons/steg_mail/static/src/mail_client.xml:0
+msgid "Toggle favorite folder"
+msgstr "Añadir o quitar carpeta favorita"
+
+#. module: steg_mail
+#: code:addons/steg_mail/static/src/mail_client.xml:0
+msgid "Pin or unpin conversation"
+msgstr "Fijar o desfijar conversación"
+
+#. module: steg_mail
+#: code:addons/steg_mail/static/src/mail_client.xml:0
+msgid "Mute or unmute Odoo notifications"
+msgstr "Silenciar o activar avisos de Odoo"
+
+#. module: steg_mail
+#: code:addons/steg_mail/static/src/mail_client.xml:0
+msgid "Print message"
+msgstr "Imprimir mensaje"
+
+#. module: steg_mail
+#: code:addons/steg_mail/static/src/mail_client.js:0
+#: code:addons/steg_mail/static/src/mail_client.xml:0
+msgid "Message headers"
+msgstr "Cabeceras del mensaje"
+
+#. module: steg_mail
+#: code:addons/steg_mail/static/src/mail_client.js:0
+msgid "Open the message body before printing."
+msgstr "Abre el cuerpo del mensaje antes de imprimir."
+
+#. module: steg_mail
+#: code:addons/steg_mail/static/src/mail_client.xml:0
+msgid "External images may reveal that you read this email"
+msgstr "Las imágenes externas pueden revelar que has leído el correo"
+
+#. module: steg_mail
+#: code:addons/steg_mail/static/src/mail_client.xml:0
+msgid "Load external images"
+msgstr "Cargar imágenes externas"
+
+#. module: steg_mail
+#: code:addons/steg_mail/static/src/mail_client.xml:0
+msgid "Download all attachments as ZIP"
+msgstr "Descargar todos los adjuntos en ZIP"
+
+#. module: steg_mail
+#: code:addons/steg_mail/static/src/mail_client.xml:0
+msgid "Unsubscribe link"
+msgstr "Enlace para darse de baja"
+
+#. module: steg_mail
+#: code:addons/steg_mail/static/src/mail_client.xml:0
+msgid "Opens the sender-provided unsubscribe link. Verify the destination first."
+msgstr "Abre el enlace de baja facilitado por el remitente. Comprueba el destino."
+
+#. module: steg_mail
+#: code:addons/steg_mail/static/src/mail_client.js:0
+#: code:addons/steg_mail/static/src/collaboration.xml:0
+msgid "Mark read"
+msgstr "Marcar como leído"
+
+#. module: steg_mail
+#: code:addons/steg_mail/static/src/mail_client.js:0
+#: code:addons/steg_mail/static/src/attachment_preview.js:0
+#: code:addons/steg_mail/static/src/collaboration.js:0
+#: code:addons/steg_mail/static/src/advanced_search.xml:0
+#: code:addons/steg_mail/static/src/collaboration.xml:0
+#: code:addons/steg_mail/static/src/mail_client.xml:0
+msgid "Star"
+msgstr "Destacar"

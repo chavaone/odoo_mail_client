@@ -32,6 +32,7 @@ class MailFolder(models.Model):
     is_sent = fields.Boolean()
     is_archive = fields.Boolean()
     is_trash = fields.Boolean()
+    is_junk = fields.Boolean()
     is_special = fields.Boolean()
     sync_enabled = fields.Boolean(default=False)
     uidvalidity = fields.Char(readonly=True, groups=ADMIN)
@@ -248,12 +249,40 @@ class MailFolder(models.Model):
         if self.account_id.index_attachment_metadata:
             candidates = (Location.browse([known[u].id for u in fetched if u in known]) | window)
             self._index_attachment_hints(session, candidates)
+        if self.account_id.index_message_bodies:
+            self._index_recent_bodies(session, validity, now)
         self.write({"last_sync": now, "last_error": _("Some message headers await retry.") if retries else False,
                     "pending_count": outstanding, "retry_count": len(retries), "retry_uids": retries,
                     "incremental_uid": uid_string(high), "backfill_uid": uid_string(old),
                     "backfill_pending": pending, "scan_turn": turn,
                     "flag_cursor": window[-1].uid if window else uid_string(0)})
         return new_count
+
+    def _index_recent_bodies(self, session, validity, now):
+        """Opt-in bounded background search index using PEEK and existing cache expiry."""
+        from .payload import _inspect_safely
+        from odoo.exceptions import UserError
+        account=self.account_id
+        limit=account.max_preview_mb*1024*1024
+        cutoff=now-timedelta(days=account.cache_days)
+        locations=self.env["steg.mail.message.location"].sudo().search([
+            ("folder_id","=",self.id),("uidvalidity","=",validity),("remote_present","=",True),("is_deleted","=",False),
+            ("message_id.merged_into_id","=",False),("message_id.preview_complete","=",False),
+            ("message_id.message_date",">=",cutoff),("message_id.size_bytes","<=",limit),
+            "|",("message_id.body_index_attempt","=",False),("message_id.body_index_attempt","<",now-timedelta(days=1)),
+        ],order="uid desc",limit=2)
+        for loc in locations:
+            message=loc.message_id._canonical()
+            if message.preview_complete:
+                continue
+            message.body_index_attempt=now
+            try:
+                with self.env.cr.savepoint():
+                    raw=session.fetch_raw(int(loc.uid),limit,message.size_bytes)
+                    message._apply_payload(_inspect_safely(raw))
+            except (transport.MailError,UserError,imaplib.IMAP4.error,OSError,UnicodeError):
+                # Search caching is best effort, never blocks header synchronization.
+                continue
 
     def _index_attachment_hints(self, session, locations):
         now = fields.Datetime.now()
@@ -291,6 +320,8 @@ class MailMessage(models.Model):
     email_to = fields.Char(string="To")
     email_cc = fields.Char(string="Cc")
     reply_to = fields.Char()
+    list_id = fields.Char(index=True)
+    list_unsubscribe = fields.Char(prefetch=False)
     message_id_header = fields.Char(index=True, copy=False)
     in_reply_to = fields.Char(copy=False)
     references_header = fields.Text(copy=False, prefetch=False)
@@ -309,6 +340,7 @@ class MailMessage(models.Model):
         for rec in self:
             rec.preview_snippet = mime.preview_snippet(rec.preview_text)
 
+    body_index_attempt = fields.Datetime(readonly=True, copy=False, index=True, groups=ADMIN)
     preview_cached_at = fields.Datetime(readonly=True, copy=False, index=True)
     attachment_index_state = fields.Selection([("unknown", "Unknown"), ("hint", "IMAP metadata"),
         ("confirmed", "Confirmed MIME")], default="unknown", readonly=True, index=True, copy=False)

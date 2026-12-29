@@ -14,9 +14,9 @@ globalThis.window = {innerWidth: 1400, innerHeight: 900, matchMedia: () => ({mat
 function client() {
     const instance = Object.create(Client.prototype);
     instance.state = {
-        accounts: [{id: 1, can_classify: true, can_write_imap: true}, {id: 2, can_classify: false}],
+        accounts: [{id: 1, can_classify: true, can_write_imap: true, tags: [{id: 11, active: true}], folders: [{id: 8, sent: true}]}, {id: 2, can_classify: false}],
         rows: [1, 2, 3].map(id => ({id, account_id: 1, available: true})).concat({id: 4, account_id: 2}),
-        bulkMode: false, localSelect: false, selectedRows: [], localIds: [],
+        selectedIds: [], grouped: true, dropTarget: false, labelBusy: false,
         expandedBodies: {}, contextMenu: null, folderId: 7, detail: null,
     };
     instance.selectionAnchor = false;
@@ -39,16 +39,16 @@ test("Ctrl and Shift select a range without including a read-only mailbox", () =
     const c = client();
     c.rowClick(evt({ctrlKey: true}), c.state.rows[0]);
     c.rowClick(evt({shiftKey: true}), c.state.rows[2]);
-    assert.deepEqual(c.state.localIds, [1, 2, 3]);
+    assert.deepEqual(c.state.selectedIds, [1, 2, 3]);
     c.rowClick(evt({ctrlKey: true}), c.state.rows[3]);
-    assert.deepEqual(c.state.localIds, [1, 2, 3]);
+    assert.deepEqual(c.state.selectedIds, [1, 2, 3]);
     c.rowClick(evt({ctrlKey: true}), c.state.rows[1]);
-    assert.deepEqual(c.state.localIds, [1, 3]);
+    assert.deepEqual(c.state.selectedIds, [1, 3]);
 });
 
 test("context menu acts on the selection only when the clicked row belongs to it", async () => {
     const c = client();
-    c.state.localIds = [1, 3];
+    c.state.selectedIds = [1, 3];
     c.openContextMenu(evt(), c.state.rows[2]);
     assert.deepEqual(c.state.contextMenu.ids, [1, 3]);
     assert.equal(c.contextCanClassify, true);
@@ -101,7 +101,7 @@ test("optional Send menu snapshots only the clicked visible messages and source"
         class {}, class {}, class {}, patch, Client, () => {}, x => x, () => {}, x => x);
     const c = client();
     c.bulk = {busy: false};
-    c.state.localIds = [1, 3];
+    c.state.selectedIds = [1, 3];
     c.openContextMenu(evt(), c.state.rows[0]);
     let queued;
     c.queueImap = (...args) => {queued=args;};
@@ -109,4 +109,109 @@ test("optional Send menu snapshots only the clicked visible messages and source"
     assert.deepEqual(queued, [[1,3], "read", 0, 7, true]);
     c.openContextMenu(evt(), c.state.rows[3]);
     assert.equal(c.contextCanRemote, false);
+});
+
+test("always-visible selection can select and clear the editable page", () => {
+    const c = client();
+    c.selectRow(1, true);
+    c.selectRow(4, true);
+    assert.deepEqual(c.activeSelection, [1]);
+    c.selectPage();
+    assert.deepEqual(c.activeSelection, [1, 2, 3]);
+    assert.equal(c.pageSelected, true);
+    c.openSelectionMenu(evt());
+    assert.deepEqual(c.contextRows.map(row => row.id), [1, 2, 3]);
+    c.selectPage();
+    assert.deepEqual(c.activeSelection, []);
+});
+
+function dragEvent() {
+    return evt({dataTransfer: {setData() {}, effectAllowed: "", dropEffect: ""}});
+}
+test("drop a label on a single row or an existing selection", async () => {
+    const c = client(), account = c.state.accounts[0], tag = account.tags[0];
+    const calls = [];
+    c.orm = {call: async (...args) => calls.push(args)};
+    c.startLabelDrag(dragEvent(), account, tag);
+    const over = dragEvent();
+    c.dragLabelOver(over, c.state.rows[1]);
+    assert.equal(c.state.dropTarget, 2);
+    assert.equal(over.dataTransfer.dropEffect, "copy");
+    await c.dropLabel(dragEvent(), c.state.rows[1]);
+    assert.deepEqual(calls[0], ["steg.mail.message", "mailbox_classify", [[2], [11], [], null, null]]);
+    assert.equal(c.draggedLabel, null);
+    assert.equal(c.state.dropTarget, false);
+    c.state.selectedIds = [1, 3];
+    c.startLabelDrag(dragEvent(), account, tag);
+    await c.dropLabel(dragEvent(), c.state.rows[0]);
+    assert.deepEqual(calls[1][2], [[1, 3], [11], [], null, null]);
+});
+
+test("reject foreign, read-only, inactive and mixed-mailbox label drops", async () => {
+    const c = client(), account = c.state.accounts[0], tag = account.tags[0];
+    c.orm = {call: async () => assert.fail("Invalid drop must not call RPC")};
+    await c.dropLabel(dragEvent(), c.state.rows[0]); // external drag
+    c.startLabelDrag(dragEvent(), account, tag);
+    await c.dropLabel(dragEvent(), c.state.rows[3]);
+    c.state.accounts[1].can_classify = true;
+    c.state.selectedIds = [1, 4];
+    c.startLabelDrag(dragEvent(), account, tag);
+    await c.dropLabel(dragEvent(), c.state.rows[0]);
+    c.state.selectedIds = [];
+    c.startLabelDrag(dragEvent(), account, tag);
+    account.tags = [];
+    await c.dropLabel(dragEvent(), c.state.rows[0]);
+    c.startLabelDrag(dragEvent(), {...account, can_classify: false}, tag);
+    assert.equal(c.draggedLabel, null);
+});
+
+test("list uses the recipient in Sent and omits placeholder avatars", () => {
+    const c = client();
+    const row = {...c.state.rows[0], from: "Sender", to: "Recipient", avatar_from_id: 12, avatar_to_id: 21};
+    assert.equal(c.rowCorrespondent(row), "Sender");
+    assert.equal(c.rowAvatar(row), "/web/image/res.partner/12/image_128");
+    c.state.folderId = 8;
+    assert.equal(c.rowCorrespondent(row), "Recipient");
+    assert.equal(c.rowAvatar(row), "/web/image/res.partner/21/image_128");
+    assert.equal(c.rowAvatar({...row, avatar_to_id: false}), false);
+});
+
+test("view preference reloads the local list but preserves favorite and remote results", async () => {
+    const c = client();
+    let reloads = 0;
+    c.loadList = async () => reloads++;
+    await c.setViewPreference(false);
+    assert.equal(c.state.grouped, false);
+    assert.equal(reloads, 1);
+    c.state.remote = true;
+    await c.setViewPreference(true);
+    assert.equal(c.state.grouped, false);
+    assert.equal(c.preferredGrouped, true);
+    c.state.remote = false;
+    c.state.favoriteId = 7;
+    await c.setViewPreference(true);
+    assert.equal(reloads, 1);
+});
+
+test("remote search pagination stays on explicit remote folders",async()=>{
+    const c=client();
+    Object.assign(c.state,{remote:true,remoteFolders:[7,8],offset:0,pageSize:30,more:true,searchHistory:[]});
+    let argument;
+    c.loadList=async remote=>{argument=remote;};
+    await c.changePage(1);
+    assert.equal(c.state.offset,30);
+    assert.equal(argument,true);
+});
+
+test("message drag is restricted to same editable mailbox and selected source",()=>{
+    const c=client();
+    c.bulk={busy:false};c.state.remote=false;c.state.selectedIds=[1,3];
+    let args;
+    c.queueImap=(...values)=>{args=values;};
+    c.startMessageDrag(dragEvent(),c.state.rows[0]);
+    c.folderDrop(dragEvent(),c.state.accounts[1],{id:20,selectable:true});
+    assert.equal(args,undefined);
+    c.startMessageDrag(dragEvent(),c.state.rows[0]);
+    c.folderDrop(dragEvent(),c.state.accounts[0],{id:8,selectable:true});
+    assert.deepEqual(args,[[1,3],"move",8,7,true]);
 });

@@ -46,3 +46,16 @@ class TestSchedule(EncryptedMailCase):
         row = self.env["steg.mail.outbox"].sudo().browse(saved["id"])
         self.assertEqual(row.state, "cancelled")
         self.assertFalse(row.sent_message_id)
+
+    def test_undo_send_before_claim_restores_private_draft(self):
+        Draft=self.env["steg.mail.outbox"].with_user(self.editor)
+        self.account.sudo().smtp_undo_seconds=60
+        data={"to":"target@example.invalid","subject":"Undo","body_html":"<p>Text</p>"}
+        with patch.dict(os.environ, {"STEG_MAIL_ALLOWED_DB":self.env.cr.dbname}):
+            saved=Draft.draft_save(self.account.id,str(uuid.uuid4()),data,queue=True)
+            with self.assertRaises(AccessError):
+                Draft.with_user(self.other).draft_undo(saved["id"])
+            self.assertEqual(Draft.draft_undo(saved["id"]),saved["id"])
+            self.assertEqual(Draft.draft_read(saved["id"])["data"]["subject"],"Undo")
+            with self.assertRaises(UserError):
+                Draft.draft_undo(saved["id"])

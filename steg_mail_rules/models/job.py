@@ -20,7 +20,7 @@ class Folder(models.Model):
         if account.rules_enabled and self.env["steg.mail.rule"].sudo().search_count([
                 ("account_id", "=", account.id), ("active", "=", True)], limit=1):
             Job = self.env["steg.mail.rule.job"].sudo()
-            existing = Job.search([("location_id", "in", locations.ids)]).mapped("location_id").ids
+            existing = Job.search([("location_id", "in", locations.ids), ("run_key", "=", "arrival")]).mapped("location_id").ids
             vals = [{"location_id": loc.id, "account_id": account.id} for loc in locations if loc.id not in existing]
             if vals:
                 Job.create(vals)
@@ -31,10 +31,12 @@ class RuleJob(models.Model):
     _name = "steg.mail.rule.job"
     _description = "Automatic rule execution"
     _order = "id desc"
-    _sql_constraints = [("one_arrival", "unique(location_id)", "This incoming location has already been processed.")]
+    _sql_constraints = [("one_arrival", "unique(location_id, run_key)", "This rule operation has already been processed.")]
 
     account_id = fields.Many2one("steg.mail.account", required=True, index=True, ondelete="cascade")
     location_id = fields.Many2one("steg.mail.message.location", required=True, index=True, ondelete="cascade")
+    run_key = fields.Char(required=True, default="arrival", index=True)
+    manual_rule_id = fields.Many2one("steg.mail.rule", ondelete="restrict")
     state = fields.Selection([("pending", "Pending"), ("processing", "Processing / verify if interrupted"),
                               ("done", "Done"), ("partial", "Local actions processed; remote actions skipped"), ("skipped", "Skipped"), ("failed", "Failed"),
                               ("uncertain", "Uncertain")], default="pending", required=True, index=True)
@@ -92,6 +94,8 @@ class RuleJob(models.Model):
             return False
         matches = []
         rules = self.env["steg.mail.rule"].sudo().search([("account_id", "=", account.id), ("active", "=", True)], order="sequence, id", limit=100)
+        if self.manual_rule_id:
+            rules = self.manual_rule_id.filtered(lambda rule:rule.active and rule.account_id==account)
         for rule in rules:
             if not rule._actor_authorized():
                 continue

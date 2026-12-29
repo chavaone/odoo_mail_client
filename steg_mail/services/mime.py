@@ -155,6 +155,7 @@ def _attachment_parts(part, body_parts, path="1", depth=0):
         yield part, {
             "part_key": path, "name": safe_filename(filename, default),
             "mimetype": part.get_content_type(), "inline": disposition == "inline",
+            "content_id": content_id(part.get("Content-ID")),
         }
         return
     if part.is_multipart():
@@ -192,7 +193,128 @@ def inspect_message(raw, include_data=True):
         text = extract_text(safe)
     return {
         "sha256": hashlib.sha256(raw).hexdigest(),
+        "list_id": str(msg.get("List-Id") or "")[:1000],
+        "list_unsubscribe": str(msg.get("List-Unsubscribe") or "")[:4000],
         "text": text[:MAX_BODY_CHARS] + ("\n[Preview truncated]" if len(text) > MAX_BODY_CHARS else ""),
         "html": safe,
+        "reader_html": reader_html(_body_content(rich)) if rich is not None else "",
         "attachments": list(_attachments(msg, [p for p in (plain, rich) if p is not None], include_data=include_data)),
     }
+
+# Reader HTML is a separate allowlist from the inert representation used for
+# quotations/native records. No original src, CSS URL, class, ID or event is kept.
+from urllib.parse import urlsplit, unquote
+
+_DISPLAY_TAGS = _ALLOWED | {"a", "img", "font", "center", "strike", "del", "sub", "sup"}
+_DISPLAY_VOID = _VOID | {"img"}
+_RASTER = {"image/png", "image/jpeg", "image/gif", "image/webp"}
+_STYLE_ENUM = {"font-weight": {"normal", "bold", "400", "500", "600", "700"},
+               "font-style": {"normal", "italic"}, "text-align": {"left", "right", "center", "justify"},
+               "text-decoration": {"none", "underline", "line-through"},
+               "vertical-align": {"top", "middle", "bottom"}, "border-collapse": {"collapse", "separate"}}
+_COLOR = re.compile(r"(?:#[0-9a-f]{3}(?:[0-9a-f]{3})?|(?:black|white|red|blue|green|gray|grey|navy|silver|maroon|transparent))$", re.I)
+_LENGTH = re.compile(r"(?:0|[0-9]{1,3}(?:\.[0-9]{1,2})?(?:px|pt|em|rem|%))$")
+
+
+def safe_url(value, image=False):
+    if not isinstance(value, str) or not value or len(value) > 2048 or any(ord(c) < 33 or ord(c) == 127 for c in value) or "\\" in value:
+        return ""
+    try:
+        parts = urlsplit(value)
+        if parts.scheme.lower() in (("https",) if image else ("https", "http")) and parts.hostname and not parts.username and not parts.password:
+            return value
+        if not image and parts.scheme.lower() == "mailto" and "@" in parts.path and not parts.query and not parts.fragment:
+            return value
+    except ValueError:
+        pass
+    return ""
+
+
+def content_id(value):
+    value = unquote(str(value or "").strip().strip("<>"))
+    return value if 0 < len(value) <= 512 and all(32 < ord(c) < 127 and c not in '<>"\\' for c in value) else ""
+
+
+class ReaderHTML(InertHTML):
+    def __init__(self, cid_urls=None):
+        super().__init__()
+        self.cid_urls = cid_urls or {}
+
+    def handle_starttag(self, tag, attrs):
+        if tag in _BLOCK:
+            self.blocked.append(tag)
+            return
+        if self.blocked or tag not in _DISPLAY_TAGS:
+            return
+        attrs = dict(attrs)
+        safe = {}
+        if tag == "a":
+            href = safe_url(attrs.get("href"))
+            if href:
+                safe.update(href=href, target="_blank", rel="noopener noreferrer")
+        if tag == "img":
+            source = attrs.get("src") or ""
+            cid = content_id(source[4:] if source.lower().startswith("cid:") else attrs.get("data-steg-cid"))
+            remote = safe_url(source or attrs.get("data-steg-remote"), image=True)
+            if cid:
+                safe["data-steg-cid"] = cid
+                if cid in self.cid_urls:
+                    safe["src"] = self.cid_urls[cid]
+            elif remote:
+                safe["data-steg-remote"] = remote
+            else:
+                return
+            safe.update(alt=(attrs.get("alt") or "Image")[:200], loading="lazy", referrerpolicy="no-referrer")
+        if tag in {"td", "th"}:
+            for name in ("colspan", "rowspan"):
+                val = attrs.get(name) or ""
+                if val.isascii() and val.isdigit() and len(val) <= 2 and 1 <= int(val) <= 20:
+                    safe[name] = val
+        style = {}
+        for pair in (attrs.get("style") or "").split(";")[:30]:
+            if ":" not in pair:
+                continue
+            key, val = (s.strip().lower() for s in pair.split(":", 1))
+            if val in _STYLE_ENUM.get(key, set()) or (key in ("color", "background-color", "border-color") and _COLOR.fullmatch(val)):
+                style[key] = val
+            elif key in ("font-size", "width", "max-width", "padding", "margin", "border-width") and _LENGTH.fullmatch(val):
+                style[key] = val
+        if attrs.get("align") in _STYLE_ENUM["text-align"]:
+            style["text-align"] = attrs["align"]
+        if tag == "font" and _COLOR.fullmatch(attrs.get("color") or ""):
+            style["color"] = attrs["color"]
+        if tag in ("td", "th", "table", "img") and _LENGTH.fullmatch(attrs.get("width") or ""):
+            style["width"] = attrs["width"]
+        if style:
+            safe["style"] = "; ".join(f"{key}: {value}" for key, value in style.items())
+        extra = "".join(f' {name}="{html.escape(value, quote=True)}"' for name, value in safe.items())
+        self.parts.append(f"<{tag}{extra}>")
+        if tag not in _DISPLAY_VOID:
+            self.stack.append(tag)
+
+    def handle_startendtag(self, tag, attrs):
+        if tag not in _BLOCK:
+            self.handle_starttag(tag, attrs)
+            if tag not in _DISPLAY_VOID:
+                self.handle_endtag(tag)
+
+
+def reader_html(value, cid_urls=None):
+    parser = ReaderHTML(cid_urls)
+    parser.feed((value or "")[:MAX_BODY_CHARS])
+    parser.close()
+    return parser.result()
+
+
+def visible_headers(raw):
+    """Technical header view without Bcc or Resent-Bcc, as with EML privacy policy."""
+    msg = BytesParser(policy=policy.default).parsebytes(raw, headersonly=True)
+    return "\n".join(f"{name}: {str(value)}" for name, value in msg.items()
+                     if name.lower() not in ("bcc", "resent-bcc"))[:MAX_BODY_CHARS]
+
+
+def unsubscribe_link(value):
+    """Offer only a validated user-initiated URL; never perform one-click POST."""
+    links = re.findall(r"<([^<>]+)>", (value or "")[:4000])
+    return next((url for url in map(safe_url, links) if url and url.startswith("https://")),
+                next((url for url in map(safe_url, links) if url and url.startswith("mailto:")), ""))

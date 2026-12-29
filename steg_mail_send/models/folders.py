@@ -25,6 +25,7 @@ class FolderClient(models.Model):
         for item in result["accounts"]:
             account = by_id[item["id"]]
             item["can_manage_folders"] = account.id in managers and account.imap_write_enabled and account.imap_folder_manage_enabled
+            item["can_delete_folders"] = item["can_manage_folders"] and account.imap_folder_delete_enabled
             item["archive_id"] = account.imap_archive_folder_id.id or False
             item["trash_id"] = account.imap_trash_folder_id.id or False
             protected = account.smtp_sent_folder_id | account.imap_archive_folder_id | account.imap_trash_folder_id
@@ -40,6 +41,7 @@ class FolderClient(models.Model):
                     protected_names.update(f.delimiter.join(parts[:i]) for i in range(1, len(parts)))
             for folder in item["folders"]:
                 folder["can_rename"] = item["can_manage_folders"] and folder["name"] not in protected_names
+                folder["can_delete"] = item["can_delete_folders"] and folder["can_rename"] and folder["selectable"]
         return result
 
     @api.model
@@ -124,4 +126,46 @@ class FolderClient(models.Model):
         except transport.MailError as exc:
             if attempted:
                 return {"ok": False, "message": _("Server result uncertain. Discover folders and verify before retrying.")}
+            raise UserError(str(exc)) from None
+
+    @api.model
+    def mailbox_folder_delete_empty(self, account_id, folder_id, confirmation):
+        if type(account_id) is not int or account_id not in self._client_manager_accounts().ids:
+            raise AccessError(_("Mailbox manager access is required."))
+        account = self.env["steg.mail.account"].sudo().browse(account_id)
+        if not (account.imap_write_enabled and account.imap_folder_manage_enabled and account.imap_folder_delete_enabled):
+            raise AccessError(_("Empty folder deletion is disabled."))
+        folder = self._client_folder(folder_id, self._client_manager_accounts()).sudo()
+        if folder.account_id != account or confirmation != folder.name:
+            raise UserError(_("Enter the exact folder name to confirm deletion."))
+        if not account._lock():
+            raise UserError(_("Mailbox busy. Try again."))
+        attempted = False
+        try:
+            with account._connection() as session:
+                before = session.folders()
+                account._discover(session, before)
+                protected = account.smtp_sent_folder_id | account.imap_archive_folder_id | account.imap_trash_folder_id
+                if not folder.present or not folder.selectable or folder.is_inbox or folder.is_sent or folder.is_special or folder in protected:
+                    raise UserError(_("Special or unavailable folders cannot be deleted."))
+                raw = base64.b64decode(folder.wire_key)
+                sep = folder.delimiter.encode("utf-8") if folder.delimiter else None
+                if sep and any(base64.b64decode(item["wire_key"]).startswith(raw+sep) for item in before):
+                    raise UserError(_("Delete child folders first."))
+                session.examine(folder.wire_key)
+                # Search ALL includes deleted-flagged messages too. Never expunge.
+                if session.search():
+                    raise UserError(_("Folder is not empty on the server. No deletion performed."))
+                # The IMAP protocol does not support a conditional DELETE:
+                # external clients may change the mailbox after the check.
+                attempted = True
+                imap_write.delete_folder(session, folder.wire_key)
+                after = session.folders()
+                if any(item["wire_key"] == folder.wire_key for item in after):
+                    return {"ok":False,"message":_("Result uncertain. Discover folders and verify on the server.")}
+                account._discover(session, after)
+                return {"ok":True,"message":_("Empty folder deleted.")}
+        except transport.MailError as exc:
+            if attempted:
+                return {"ok":False,"message":_("Result uncertain. Discover folders and verify on the server.")}
             raise UserError(str(exc)) from None
